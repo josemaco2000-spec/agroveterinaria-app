@@ -2,7 +2,7 @@
 // CACHE_VERSION se genera automáticamente con `npm run build` (ver
 // scripts/build-sw.js) a partir de un hash del contenido real de
 // SHELL_ASSETS. No lo edites a mano: se sobreescribe en cada build.
-const CACHE_VERSION = 'fcafa8650e';
+const CACHE_VERSION = 'c01a4a57c4';
 const SHELL_CACHE = `campo-alto-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `campo-alto-runtime-${CACHE_VERSION}`;
 
