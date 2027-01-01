@@ -29,7 +29,7 @@ async function cargarClientes() {
     const countEl = document.getElementById('clientes-count')
     const selectAbono = document.getElementById('abono-cliente-id')
 
-    listaEl.innerHTML = '<div class="text-center py-12 text-gray-500 text-sm">Cargando directorio de clientes...</div>'
+    listaEl.innerHTML = '<div class="space-y-4 p-4">' + '<span class="skeleton w-3/4"></span><span class="skeleton w-1/2"></span>'.repeat(4) + '</div>'
 
     try {
         const { data: clientes, error } = await supabase
@@ -57,7 +57,7 @@ async function cargarClientes() {
 
     } catch (err) {
         console.error("Error al cargar clientes:", err)
-        listaEl.innerHTML = `<div class="text-center py-12 text-red-500 text-sm font-semibold">Error: ${err.message}</div>`
+        listaEl.innerHTML = UI.vacio('No se pudo cargar el directorio', UI.esc(err.message), 'alerta')
     }
 }
 
@@ -77,13 +77,9 @@ function renderListaClientes(list) {
 
     listaEl.innerHTML = ''
     if (filtrados.length === 0) {
-        listaEl.innerHTML = `
-            <div class="py-12 px-6 rounded-3xl bg-forest-950/40 border border-dashed border-emerald-500/20 text-center flex flex-col items-center justify-center my-2">
-                <svg class="w-12 h-12 text-slate-400 dark:text-slate-500 mb-3 stroke-[1.2]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"></path>
-                </svg>
-                <p class="text-xs text-slate-400 dark:text-slate-500 font-medium">No se encontraron clientes.</p>
-            </div>`
+        listaEl.innerHTML = query
+            ? UI.vacio('Sin coincidencias', 'Prueba con otro nombre, NIT o teléfono.', 'buscar')
+            : UI.vacio('Sin clientes registrados', 'Agrega el primero con Nuevo cliente.', 'clientes')
         return
     }
 
@@ -91,34 +87,18 @@ function renderListaClientes(list) {
     filtrados.forEach(cli => {
         const esSeleccionado = cli.id === clienteSeleccionadoId
         const saldo = Number(cli.saldo_actual) || 0
-        const limite = Number(cli.limite_credito) || 0
-
-        const saldoFmt = saldo.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-        const limiteFmt = limite.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-
-        const tieneDeuda = saldo > 0
-        const badgeDeuda = tieneDeuda
-            ? `<span class="text-xs font-extrabold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded-lg border border-rose-500/20">Saldo: Q${saldoFmt}</span>`
-            : `<span class="text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-lg border border-emerald-500/20">Al día (Q0.00)</span>`
-
-        const activeClass = esSeleccionado
-            ? 'glass-panel border-l-4 border-emerald-500 bg-emerald-500/10 text-emerald-400 font-bold shadow-md'
-            : 'glass-card glass-panel-hover text-slate-800 dark:text-slate-200'
 
         listaHtml += `
-            <div class="p-3.5 rounded-2xl transition cursor-pointer shadow-sm ${activeClass} btn-seleccionar-cliente" data-id="${cli.id}">
-                <div class="flex justify-between items-start mb-1">
-                    <h3 class="font-bold text-slate-900 dark:text-white text-sm leading-snug truncate pr-2">${cli.nombre}</h3>
-                    <span class="text-[10px] font-mono text-slate-400 dark:text-slate-400 bg-forest-950/80 border border-emerald-500/20 px-1.5 py-0.5 rounded-md">NIT: ${cli.nit || 'CF'}</span>
-                </div>
-                <div class="text-xs text-slate-600 dark:text-slate-300 mb-2">
-                    <span>📞 ${cli.telefono || 'Sin teléfono'}</span>
-                </div>
-                <div class="flex justify-between items-center pt-1 border-t border-emerald-500/10">
-                    <span class="text-[11px] text-slate-500 dark:text-slate-400">Límite: Q${limiteFmt}</span>
-                    ${badgeDeuda}
-                </div>
-            </div>
+            <button type="button" class="btn-seleccionar-cliente flex w-full items-start justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-raised aria-[current=true]:bg-brand-soft" data-id="${cli.id}" ${esSeleccionado ? 'aria-current="true"' : ''}>
+                <span class="min-w-0">
+                    <span class="block truncate font-medium">${UI.esc(cli.nombre)}</span>
+                    <span class="block text-sm text-ink-3">NIT ${UI.esc(cli.nit || 'CF')}</span>
+                </span>
+                <span class="flex-none text-right">
+                    <span class="block ${saldo > 0 ? 'font-semibold' : 'text-ink-3'}">${UI.dinero(saldo)}</span>
+                    <span class="block text-sm text-ink-3">${saldo > 0 ? 'debe' : 'al día'}</span>
+                </span>
+            </button>
         `
     })
 
@@ -128,6 +108,10 @@ function renderListaClientes(list) {
         el.addEventListener('click', () => {
             const cliId = el.getAttribute('data-id')
             seleccionarCliente(cliId)
+            // En pantalla angosta el detalle queda debajo de la lista.
+            if (window.matchMedia('(max-width: 1023px)').matches) {
+                document.getElementById('vista-detalle-cliente').scrollIntoView({ block: 'start' })
+            }
         })
     })
 }
@@ -140,7 +124,10 @@ document.getElementById('input-busqueda-cliente')?.addEventListener('input', () 
 // 3. Seleccionar Cliente y Cargar Vista Detallada
 async function seleccionarCliente(clienteId) {
     clienteSeleccionadoId = clienteId
-    renderListaClientes(todosLosClientes)
+    document.querySelectorAll('.btn-seleccionar-cliente').forEach(el => {
+        if (el.getAttribute('data-id') === clienteId) el.setAttribute('aria-current', 'true')
+        else el.removeAttribute('aria-current')
+    })
 
     const cliente = todosLosClientes.find(c => c.id === clienteId)
     if (!cliente) return
@@ -149,74 +136,54 @@ async function seleccionarCliente(clienteId) {
 
     const saldo = Number(cliente.saldo_actual) || 0
     const limite = Number(cliente.limite_credito) || 0
-    const saldoFmt = saldo.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    const limiteFmt = limite.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-    // Calcular Gauge de Crédito
     const pctUsado = limite > 0 ? Math.min(100, Math.round((saldo / limite) * 100)) : 0
-    let colorBarra = 'bg-emerald-500'
-    if (pctUsado > 85) colorBarra = 'bg-rose-500'
-    else if (pctUsado > 50) colorBarra = 'bg-amber-500'
+    const excedido = saldo > limite
+    const estado = saldo <= 0 ? ['ok', 'Al día']
+        : excedido ? ['danger', 'Sobre el límite']
+        : pctUsado > 85 ? ['warn', 'Cerca del límite']
+        : ['neutral', 'Con saldo']
+    const colorBarra = excedido ? 'bg-danger' : pctUsado > 85 ? 'bg-warn' : 'bg-brand'
+    const pestana = (id, texto) => `<button type="button" id="tab-btn-${id}" class="tab ${pestanaActivaDetalle === id ? 'is-active' : ''}" role="tab" aria-selected="${pestanaActivaDetalle === id}" aria-controls="contenido-pestana-detalle">${texto}</button>`
 
     vistaDetalle.innerHTML = `
-        <!-- Encabezado del Cliente Seleccionado -->
-        <div class="glass-panel p-5 rounded-3xl border border-emerald-500/20 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-xl">
-            <div>
-                <div class="flex items-center gap-2 mb-1">
-                    <h2 class="text-2xl font-extrabold text-slate-900 dark:text-white">${cliente.nombre}</h2>
-                    <span class="text-xs font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold px-2 py-0.5 rounded-lg">NIT: ${cliente.nit || 'CF'}</span>
-                </div>
-                <div class="text-xs text-slate-700 dark:text-slate-300 space-x-3">
-                    <span>📞 <strong>${cliente.telefono || 'Sin registrar'}</strong></span>
-                    <span>📍 <strong>${cliente.direccion || 'Fray Bartolomé de las Casas'}</strong></span>
-                </div>
+        <div class="flex flex-wrap items-start justify-between gap-3 px-4 pt-4">
+            <div class="min-w-0">
+                <h2 class="text-xl">${UI.esc(cliente.nombre)}</h2>
+                <p class="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-ink-2">
+                    <span>NIT ${UI.esc(cliente.nit || 'CF')}</span>
+                    <span>${UI.esc(cliente.telefono || 'Sin teléfono')}</span>
+                    <span>${UI.esc(cliente.direccion || 'Sin dirección')}</span>
+                </p>
             </div>
-
-            <!-- Gauge de Crédito -->
-            <div class="w-full sm:w-64 glass-card p-3 rounded-2xl border border-emerald-500/20 shadow-sm shrink-0">
-                <div class="flex justify-between text-xs font-bold text-gray-700 mb-1">
-                    <span>Saldo: Q${saldoFmt}</span>
-                    <span>Límite: Q${limiteFmt}</span>
-                </div>
-                <div class="w-full bg-gray-200 rounded-full h-3 overflow-hidden">
-                    <div class="${colorBarra} h-3 rounded-full transition-all duration-300" style="width: ${pctUsado}%"></div>
-                </div>
-                <span class="text-[10px] text-gray-400 font-semibold block text-right mt-1">${pctUsado}% del crédito utilizado</span>
-            </div>
+            <span class="badge badge-${estado[0]}">${estado[1]}</span>
         </div>
 
-        <!-- Botones de Pestañas -->
-        <div class="flex border-b border-gray-200 mb-4 gap-2">
-            <button id="tab-btn-fincas" class="py-2.5 px-4 font-bold text-sm border-b-2 transition ${pestanaActivaDetalle === 'fincas' ? 'border-green-700 text-green-800 bg-green-50/50 rounded-t-lg' : 'border-transparent text-gray-500 hover:text-gray-800'}">
-                🏡 Fincas Registradas
-            </button>
-            <button id="tab-btn-compras" class="py-2.5 px-4 font-bold text-sm border-b-2 transition ${pestanaActivaDetalle === 'compras' ? 'border-green-700 text-green-800 bg-green-50/50 rounded-t-lg' : 'border-transparent text-gray-500 hover:text-gray-800'}">
-                🧾 Historial de Ventas
-            </button>
-            <button id="tab-btn-abonos" class="py-2.5 px-4 font-bold text-sm border-b-2 transition ${pestanaActivaDetalle === 'abonos' ? 'border-green-700 text-green-800 bg-green-50/50 rounded-t-lg' : 'border-transparent text-gray-500 hover:text-gray-800'}">
-                💵 Historial de Abonos
-            </button>
+        <div class="px-4 py-4">
+            <dl class="grid grid-cols-3 gap-4">
+                <div><dt class="figure-label">Debe</dt><dd class="figure-value">${UI.dinero(saldo)}</dd></div>
+                <div><dt class="figure-label">Disponible</dt><dd class="figure-value">${UI.dinero(Math.max(0, limite - saldo))}</dd></div>
+                <div><dt class="figure-label">Límite de crédito</dt><dd class="figure-value">${UI.dinero(limite)}</dd></div>
+            </dl>
+            ${limite > 0 ? `
+            <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-sunken" role="meter" aria-label="Crédito utilizado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctUsado}"><div class="h-full ${colorBarra}" style="width: ${pctUsado}%"></div></div>
+            <p class="figure-note">${pctUsado}% del crédito utilizado</p>` : '<p class="figure-note mt-2">Sin crédito autorizado.</p>'}
         </div>
 
-        <!-- Contenedor Dinámico de la Pestaña -->
-        <div id="contenido-pestana-detalle" class="flex-1">
-            Cargando información...
+        <div class="tabs" role="tablist" aria-label="Información del cliente">
+            ${pestana('fincas', 'Fincas')}${pestana('compras', 'Historial de ventas')}${pestana('abonos', 'Abonos')}
         </div>
+        <div id="contenido-pestana-detalle" role="tabpanel"></div>
     `
 
     // Asignar Eventos a las Pestañas
-    document.getElementById('tab-btn-fincas')?.addEventListener('click', () => {
-        pestanaActivaDetalle = 'fincas'
-        seleccionarCliente(clienteId)
-    })
-    document.getElementById('tab-btn-compras')?.addEventListener('click', () => {
-        pestanaActivaDetalle = 'compras'
-        seleccionarCliente(clienteId)
-    })
-    document.getElementById('tab-btn-abonos')?.addEventListener('click', () => {
-        pestanaActivaDetalle = 'abonos'
-        seleccionarCliente(clienteId)
-    })
+    for (const id of ['fincas', 'compras', 'abonos']) {
+        document.getElementById(`tab-btn-${id}`).addEventListener('click', () => {
+            pestanaActivaDetalle = id
+            seleccionarCliente(clienteId)
+            document.getElementById(`tab-btn-${id}`).focus()
+        })
+    }
 
     // Cargar Contenido según Pestaña
     if (pestanaActivaDetalle === 'fincas') {
@@ -232,29 +199,17 @@ async function seleccionarCliente(clienteId) {
 async function cargarFincasCliente(clienteId) {
     const contenedor = document.getElementById('contenido-pestana-detalle')
     contenedor.innerHTML = `
-        <div class="flex justify-between items-center mb-3">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-gray-500">Perfiles Ganaderos / Agrícolas</h3>
-            <button id="btn-nueva-finca" class="bg-green-600 hover:bg-green-700 text-white text-xs font-bold py-1.5 px-3 rounded-lg shadow transition flex items-center gap-1">
-                <span>+ Agregar Finca</span>
-            </button>
-        </div>
-
-        <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <table class="w-full text-left border-collapse text-xs">
-                <thead class="bg-gray-100 text-gray-600 uppercase tracking-wider border-b border-gray-200">
-                    <tr>
-                        <th class="p-3 font-semibold">Nombre de la Finca</th>
-                        <th class="p-3 font-semibold">Ubicación</th>
-                        <th class="p-3 font-semibold">Tipo Explotación</th>
-                        <th class="p-3 font-semibold text-right">Tamaño</th>
-                    </tr>
-                </thead>
-                <tbody id="tabla-fincas-body" class="divide-y divide-gray-100">
-                    <tr><td colspan="4" class="p-4 text-center text-gray-400">Cargando fincas...</td></tr>
-                </tbody>
+        <div class="flex justify-end border-b border-line px-4 py-2"><button type="button" id="btn-nueva-finca" class="btn btn-secondary btn-sm">${UI.icono('mas')}Agregar finca</button></div>
+        <div class="tbl-wrap">
+            <table class="tbl">
+                <thead><tr><th>Finca</th><th>Ubicación</th><th>Explotación</th><th class="num">Tamaño</th></tr></thead>
+                <tbody id="tabla-fincas-body">${UI.filasCarga(4, 3)}</tbody>
             </table>
         </div>
     `
+    // Se toma ahora: si se cambia de cliente mientras carga, la respuesta
+    // tardía escribe en la tabla ya retirada y no en la del otro cliente.
+    const tbody = document.getElementById('tabla-fincas-body')
 
     document.getElementById('btn-nueva-finca')?.addEventListener('click', () => {
         abrirModalFinca(clienteId)
@@ -269,30 +224,27 @@ async function cargarFincasCliente(clienteId) {
 
         if (error) throw error
 
-        const tbody = document.getElementById('tabla-fincas-body')
-        tbody.innerHTML = ''
 
         if (!fincas || fincas.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-gray-400 italic">Este cliente no tiene fincas registradas aún.</td></tr>'
+            tbody.innerHTML = UI.filaVacia(4, 'Sin fincas registradas', '', 'finca')
             return
         }
 
         let fincasHtml = ''
         fincas.forEach(f => {
             fincasHtml += `
-                <tr class="hover:bg-gray-50">
-                    <td class="p-3 font-bold text-gray-800">🏡 ${f.nombre_finca}</td>
-                    <td class="p-3 text-gray-600">${f.ubicacion || 'Sin datos'}</td>
-                    <td class="p-3">
-                        <span class="inline-block bg-green-100 text-green-800 text-[10px] font-bold px-2 py-0.5 rounded">${f.tipo_explotacion || 'General'}</span>
-                    </td>
-                    <td class="p-3 text-right font-mono text-gray-700">${f.tamano_hectareas || 0} Mz/Ha</td>
+                <tr>
+                    <td class="main">${UI.esc(f.nombre_finca)}</td>
+                    <td>${UI.esc(f.ubicacion || 'Sin ubicación')}</td>
+                    <td>${UI.esc(f.tipo_explotacion || 'General')}</td>
+                    <td class="num">${UI.esc(f.tamano_hectareas || 0)} Mz/Ha</td>
                 </tr>
             `
         })
         tbody.innerHTML = fincasHtml
     } catch (err) {
         console.error("Error al cargar fincas:", err)
+        tbody.innerHTML = UI.filaError(4, UI.esc(err.message))
     }
 }
 
@@ -300,59 +252,52 @@ async function cargarFincasCliente(clienteId) {
 async function cargarComprasCliente(clienteId) {
     const contenedor = document.getElementById('contenido-pestana-detalle')
     contenedor.innerHTML = `
-        <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <table class="w-full text-left border-collapse text-xs">
-                <thead class="bg-gray-100 text-gray-600 uppercase tracking-wider border-b border-gray-200">
-                    <tr>
-                        <th class="p-3 font-semibold">ID Venta</th>
-                        <th class="p-3 font-semibold">Fecha / Hora</th>
-                        <th class="p-3 font-semibold">Estado Factura</th>
-                        <th class="p-3 font-semibold text-right">Total</th>
-                    </tr>
-                </thead>
-                <tbody id="tabla-compras-body" class="divide-y divide-gray-100">
-                    <tr><td colspan="4" class="p-4 text-center text-gray-400">Cargando ventas...</td></tr>
-                </tbody>
+        <div class="tbl-wrap">
+            <table class="tbl">
+                <thead><tr><th>Venta</th><th>Fecha</th><th>Estado</th><th class="num">Total</th></tr></thead>
+                <tbody id="tabla-compras-body">${UI.filasCarga(4, 3)}</tbody>
             </table>
         </div>
     `
+    // Se toma ahora: si se cambia de cliente mientras carga, la respuesta
+    // tardía escribe en la tabla ya retirada y no en la del otro cliente.
+    const tbody = document.getElementById('tabla-compras-body')
 
     try {
         const { data: ventas, error } = await supabase
             .from('ventas')
             .select('*')
+            .eq('cliente_id', clienteId)
             .order('fecha_venta', { ascending: false })
             .limit(20)
 
         if (error) throw error
 
-        const tbody = document.getElementById('tabla-compras-body')
-        tbody.innerHTML = ''
 
         if (!ventas || ventas.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-gray-400 italic">No hay ventas registradas.</td></tr>'
+            tbody.innerHTML = UI.filaVacia(4, 'Sin ventas registradas', '', 'factura')
             return
         }
 
         let ventasHtml = ''
         ventas.forEach(v => {
             const fechaStr = new Date(v.fecha_venta).toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' })
-            const totalFmt = (Number(v.total) || 0).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
             ventasHtml += `
-                <tr class="hover:bg-gray-50">
-                    <td class="p-3 font-mono font-bold text-gray-700">#${v.id.substring(0, 8)}</td>
-                    <td class="p-3 text-gray-600">${fechaStr}</td>
-                    <td class="p-3">
-                        <span class="inline-block bg-gray-100 text-gray-700 text-[10px] font-bold px-2 py-0.5 rounded">${v.estado_factura}</span>
-                    </td>
-                    <td class="p-3 text-right font-extrabold text-green-700">Q${totalFmt}</td>
+                <tr class="${v.anulada_en ? 'is-void' : ''}">
+                    <td class="main">#${v.id.substring(0, 8)}</td>
+                    <td class="whitespace-nowrap">${fechaStr}</td>
+                    <td>${v.anulada_en ? '<span class="badge badge-danger">Anulada</span>'
+                        : v.estado_factura === 'pendiente' ? '<span class="badge badge-warn">Pendiente</span>'
+                        : '<span class="badge badge-ok">Facturada</span>'}</td>
+                    <td class="num main">${UI.dinero(v.total)}</td>
                 </tr>
             `
         })
         tbody.innerHTML = ventasHtml
     } catch (err) {
         console.error("Error cargando ventas:", err)
+        tbody.innerHTML = UI.filaError(4, UI.esc(err.message))
     }
 }
 
@@ -360,22 +305,16 @@ async function cargarComprasCliente(clienteId) {
 async function cargarAbonosCliente(clienteId) {
     const contenedor = document.getElementById('contenido-pestana-detalle')
     contenedor.innerHTML = `
-        <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <table class="w-full text-left border-collapse text-xs">
-                <thead class="bg-gray-100 text-gray-600 uppercase tracking-wider border-b border-gray-200">
-                    <tr>
-                        <th class="p-3 font-semibold">Fecha / Hora</th>
-                        <th class="p-3 font-semibold">Método Pago</th>
-                        <th class="p-3 font-semibold">No. Referencia</th>
-                        <th class="p-3 font-semibold text-right">Monto Abono</th>
-                    </tr>
-                </thead>
-                <tbody id="tabla-abonos-body" class="divide-y divide-gray-100">
-                    <tr><td colspan="4" class="p-4 text-center text-gray-400">Cargando abonos...</td></tr>
-                </tbody>
+        <div class="tbl-wrap">
+            <table class="tbl">
+                <thead><tr><th>Fecha</th><th>Forma de pago</th><th>Referencia</th><th class="num">Monto</th></tr></thead>
+                <tbody id="tabla-abonos-body">${UI.filasCarga(4, 3)}</tbody>
             </table>
         </div>
     `
+    // Se toma ahora: si se cambia de cliente mientras carga, la respuesta
+    // tardía escribe en la tabla ya retirada y no en la del otro cliente.
+    const tbody = document.getElementById('tabla-abonos-body')
 
     try {
         const { data: abonos, error } = await supabase
@@ -386,31 +325,29 @@ async function cargarAbonosCliente(clienteId) {
 
         if (error) throw error
 
-        const tbody = document.getElementById('tabla-abonos-body')
-        tbody.innerHTML = ''
 
         if (!abonos || abonos.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-gray-400 italic">Este cliente no registra abonos aún.</td></tr>'
+            tbody.innerHTML = UI.filaVacia(4, 'Sin abonos registrados', '', 'efectivo')
             return
         }
 
         let abonosHtml = ''
         abonos.forEach(a => {
             const fechaStr = new Date(a.created_at).toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' })
-            const montoFmt = (Number(a.monto) || 0).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
             abonosHtml += `
-                <tr class="hover:bg-gray-50">
-                    <td class="p-3 font-mono text-gray-600">${fechaStr}</td>
-                    <td class="p-3"><span class="inline-block bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded">${a.metodo_pago}</span></td>
-                    <td class="p-3 font-mono text-gray-700">${a.numero_referencia || '--'}</td>
-                    <td class="p-3 text-right font-extrabold text-emerald-600">+Q${montoFmt}</td>
+                <tr>
+                    <td class="whitespace-nowrap">${fechaStr}</td>
+                    <td>${UI.esc((a.metodo_pago || '').charAt(0) + (a.metodo_pago || '').slice(1).toLowerCase())}</td>
+                    <td>${a.numero_referencia ? UI.esc(a.numero_referencia) : '<span class="text-ink-3">Sin referencia</span>'}</td>
+                    <td class="num main">${UI.dinero(a.monto)}</td>
                 </tr>
             `
         })
         tbody.innerHTML = abonosHtml
     } catch (err) {
         console.error("Error al cargar abonos:", err)
+        tbody.innerHTML = UI.filaError(4, UI.esc(err.message))
     }
 }
 
@@ -445,7 +382,7 @@ document.getElementById('form-cliente')?.addEventListener('submit', async (e) =>
 
     const btnGuardar = document.getElementById('btn-guardar-cliente')
     const textoOrig = btnGuardar.textContent
-    btnGuardar.textContent = 'Guardando...'
+    btnGuardar.textContent = 'Guardando…'
     btnGuardar.disabled = true
 
     const nombre = document.getElementById('cli-nombre').value.trim()
@@ -468,7 +405,7 @@ document.getElementById('form-cliente')?.addEventListener('submit', async (e) =>
 
         if (error) throw error
 
-        alert('¡Cliente creado con éxito!')
+        UI.aviso('Cliente creado.')
         document.getElementById('form-cliente').reset()
         modalCliente.classList.add('hidden')
         await cargarClientes()
@@ -487,7 +424,7 @@ document.getElementById('form-finca')?.addEventListener('submit', async (e) => {
 
     const btnGuardar = document.getElementById('btn-guardar-finca')
     const textoOrig = btnGuardar.textContent
-    btnGuardar.textContent = 'Guardando...'
+    btnGuardar.textContent = 'Guardando…'
     btnGuardar.disabled = true
 
     const clienteId = document.getElementById('finca-cliente-id').value
@@ -527,7 +464,7 @@ document.getElementById('form-abono')?.addEventListener('submit', async (e) => {
 
     const btnGuardar = document.getElementById('btn-guardar-abono')
     const textoOrig = btnGuardar.textContent
-    btnGuardar.textContent = 'Registrando...'
+    btnGuardar.textContent = 'Guardando…'
     btnGuardar.disabled = true
 
     const clienteId = document.getElementById('abono-cliente-id').value
@@ -550,7 +487,7 @@ document.getElementById('form-abono')?.addEventListener('submit', async (e) => {
 
         if (error) throw error
 
-        alert('¡Abono de crédito registrado con éxito!')
+        UI.aviso(`Abono de ${UI.dinero(monto)} registrado.`)
         document.getElementById('form-abono').reset()
         modalAbono.classList.add('hidden')
         await cargarClientes()

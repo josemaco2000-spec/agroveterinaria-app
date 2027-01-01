@@ -6,11 +6,12 @@
   "start_url": "/index.html",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "orientation": "any",
   "lang": "es-GT",
   "dir": "ltr",
-  "background_color": "#020906",
-  "theme_color": "#051810",
+  "background_color": "#f4f6f2",
+  "theme_color": "#0f2d1d",
   "categories": ["business", "productivity", "utilities"],
   "icons": [
     {

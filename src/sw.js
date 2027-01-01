@@ -2,7 +2,7 @@
 // CACHE_VERSION se genera automáticamente con `npm run build` (ver
 // scripts/build-sw.js) a partir de un hash del contenido real de
 // SHELL_ASSETS. No lo edites a mano: se sobreescribe en cada build.
-const CACHE_VERSION = '88e6c9c3ab';
+const CACHE_VERSION = 'fcafa8650e';
 const SHELL_CACHE = `campo-alto-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `campo-alto-runtime-${CACHE_VERSION}`;
 
@@ -36,6 +36,7 @@ const SHELL_ASSETS = [
   './cajero-cierre.html',
   './cajero-cierre.js',
   './pwa-register.js',
+  './ui.js',
   './vendor/supabase.js',
   './vendor/dexie.js',
   './db.js',
@@ -47,8 +48,10 @@ const SHELL_ASSETS = [
   './producto-comun.js',
   './edicion.js',
   './cliente-pos.js',
+  './pos-vista.js',
   './assets/logo-campo-alto.png',
   './styles/tailwind.css',
+  './assets/fonts/archivo-latin.woff2',
   './manifest.json',
   './assets/icons/favicon.ico',
   './assets/icons/favicon-16.png',

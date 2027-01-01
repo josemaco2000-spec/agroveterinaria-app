@@ -43,7 +43,7 @@ function inicializarNavegacion() {
 
     if (cardConsultarPrecio) {
         cardConsultarPrecio.addEventListener('click', () => {
-            abrirModalPrecio()
+            searchPrecioInput?.focus()
         })
     }
 
@@ -61,56 +61,18 @@ function inicializarNavegacion() {
     }
 }
 
-// 3. Lógica Modal de Consulta de Precio
-const modalPrecio = document.getElementById('modal-precio')
-const modalPrecioBox = document.getElementById('modal-precio-box')
-const btnCerrarModalPrecio = document.getElementById('btn-cerrar-modal-precio')
-const searchPrecioInput = document.getElementById('search-precio') || document.getElementById('input-busqueda-precio')
+// 3. Consulta de precios
+const searchPrecioInput = document.getElementById('search-precio')
 const resultadosPrecioContainer = document.getElementById('resultados-precio')
+let cargandoPrecios = false
 
-async function abrirModalPrecio() {
-    if (!modalPrecio) return
-
-    modalPrecio.classList.remove('opacity-0', 'pointer-events-none')
-    modalPrecio.classList.add('opacity-100')
-
-    if (modalPrecioBox) {
-        modalPrecioBox.classList.remove('scale-95')
-        modalPrecioBox.classList.add('scale-100')
-    }
-
-    if (searchPrecioInput) {
-        searchPrecioInput.value = ''
-        setTimeout(() => searchPrecioInput.focus(), 150)
-    }
-
-    if (catalogoPresentaciones.length === 0) {
-        await cargarCatalogoPrecios()
-    } else {
-        renderizarPrecios('')
-    }
-}
-
-function cerrarModalPrecio() {
-    if (!modalPrecio) return
-
-    modalPrecio.classList.add('opacity-0', 'pointer-events-none')
-    modalPrecio.classList.remove('opacity-100')
-
-    if (modalPrecioBox) {
-        modalPrecioBox.classList.add('scale-95')
-        modalPrecioBox.classList.remove('scale-100')
-    }
-}
-
+// El catálogo se pide hasta que alguien va a buscar.
 async function cargarCatalogoPrecios() {
+    if (cargandoPrecios || catalogoPresentaciones.length > 0) return
+    cargandoPrecios = true
     if (!resultadosPrecioContainer) return
 
-    resultadosPrecioContainer.innerHTML = `
-        <div class="col-span-full text-center py-12 text-slate-500 font-medium flex items-center justify-center gap-2">
-            <span class="inline-block animate-spin text-2xl">⏳</span> Cargando catálogo de precios...
-        </div>
-    `
+    resultadosPrecioContainer.innerHTML = `<table class="tbl"><tbody>${UI.filasCarga(3)}</tbody></table>`
 
     try {
         const { data, error } = await supabase
@@ -129,14 +91,12 @@ async function cargarCatalogoPrecios() {
         if (error) throw error
 
         catalogoPresentaciones = (data || []).filter(p => p.usable_en_venta !== false)
-        renderizarPrecios('')
+        renderizarPrecios(searchPrecioInput.value)
     } catch (err) {
         console.error("Error al cargar presentaciones para consulta de precio:", err)
-        resultadosPrecioContainer.innerHTML = `
-            <div class="col-span-full text-center py-8 text-rose-500 font-medium">
-                ❌ Error al cargar los precios. Intente nuevamente.
-            </div>
-        `
+        resultadosPrecioContainer.innerHTML = UI.vacio('No se pudieron cargar los precios', 'Revisa la conexión y vuelve a tocar el buscador.', 'alerta')
+    } finally {
+        cargandoPrecios = false
     }
 }
 
@@ -156,62 +116,25 @@ function renderizarPrecios(filtroText) {
     })
 
     if (filtrados.length === 0) {
-        resultadosPrecioContainer.innerHTML = `
-            <div class="col-span-full text-center py-12 text-slate-400 font-medium">
-                No se encontraron precios para "${filtroText}"
-            </div>
-        `
+        resultadosPrecioContainer.innerHTML = UI.vacio('Ningún producto coincide', 'Prueba con otro nombre o con el código de barras.', 'buscar')
         return
     }
 
-    resultadosPrecioContainer.innerHTML = filtrados.slice(0, 60).map(item => {
-        const precioUnitario = Number(item.precio_venta || 0)
-        const nombreProducto = item.productos?.nombre || 'Producto Desconocido'
-        const nombrePresentacion = item.nombre_presentacion || 'Unidad Base'
-        const imagenUrl = item.productos?.imagen_url
-
-        const imagenHtml = imagenUrl 
-            ? `<img src="${imagenUrl}" alt="${nombreProducto}" class="w-16 h-16 object-cover rounded-xl border border-slate-200 shadow-sm shrink-0">`
-            : `<div class="w-16 h-16 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-3xl font-bold shrink-0">📦</div>`
-
-        return `
-            <div class="bg-white hover:bg-emerald-50/60 border-2 border-slate-100 hover:border-emerald-300 rounded-2xl p-4 transition shadow-sm hover:shadow-md flex items-center gap-4">
-                ${imagenHtml}
-                <div class="flex-1 min-w-0">
-                    <h4 class="text-base font-extrabold text-slate-900 leading-snug truncate">${nombreProducto}</h4>
-                    <span class="inline-block mt-1 bg-slate-100 text-slate-700 text-xs font-bold px-2.5 py-0.5 rounded-lg border border-slate-200">
-                        ${nombrePresentacion}
-                    </span>
+    resultadosPrecioContainer.innerHTML = `<table class="tbl"><thead class="sr-only"><tr><th>Producto</th><th>Precio</th></tr></thead><tbody>${filtrados.slice(0, 60).map(item => `
+        <tr>
+            <td>
+                <div class="flex items-center gap-3">
+                    <span class="thumb">${item.productos?.imagen_url ? `<img src="${UI.esc(item.productos.imagen_url)}" alt="" loading="lazy">` : UI.icono('producto')}</span>
+                    <div><div class="main">${UI.esc(item.productos?.nombre || 'Producto sin nombre')}</div><div class="sub">${UI.esc(item.nombre_presentacion || 'Unidad base')}</div></div>
                 </div>
-                <div class="text-right shrink-0">
-                    <span class="text-[10px] font-extrabold text-slate-400 block uppercase tracking-wider">Precio Venta</span>
-                    <span class="text-2xl font-black text-emerald-600 font-sans">Q ${precioUnitario.toFixed(2)}</span>
-                </div>
-            </div>
-        `
-    }).join('')
+            </td>
+            <td class="num text-xl font-semibold">${UI.dinero(item.precio_venta)}</td>
+        </tr>`).join('')}</tbody></table>`
+        + (filtrados.length > 60 ? `<p class="px-4 py-3 text-sm text-ink-3">Se muestran 60 de ${filtrados.length}. Escribe más para acotar.</p>` : '')
 }
-
-// 4. Listeners para el Modal de Precios
-if (btnCerrarModalPrecio) {
-    btnCerrarModalPrecio.addEventListener('click', cerrarModalPrecio)
-}
-
-if (modalPrecio) {
-    modalPrecio.addEventListener('click', (e) => {
-        if (e.target === modalPrecio) {
-            cerrarModalPrecio()
-        }
-    })
-}
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && modalPrecio && modalPrecio.classList.contains('opacity-100')) {
-        cerrarModalPrecio()
-    }
-})
 
 if (searchPrecioInput) {
+    searchPrecioInput.addEventListener('focus', cargarCatalogoPrecios)
     searchPrecioInput.addEventListener('input', (e) => {
         renderizarPrecios(e.target.value)
     })
@@ -221,4 +144,5 @@ if (searchPrecioInput) {
 document.addEventListener('DOMContentLoaded', () => {
     validarSesion()
     inicializarNavegacion()
+    resultadosPrecioContainer.innerHTML = UI.vacio('Busca un producto', 'Verás el precio de cada presentación.', 'buscar')
 })

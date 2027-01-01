@@ -1,3 +1,332 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Sistema de diseño de Campo Alto. Guía de uso: DESIGN.md */
+
+@font-face {
+  font-family: 'Archivo';
+  font-weight: 400 700;
+  font-stretch: 87% 100%;
+  font-display: swap;
+  src: url('../assets/fonts/archivo-latin.woff2') format('woff2');
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --canvas: 244 246 242;
+    --surface: 255 255 255;
+    --raised: 249 250 247;
+    --sunken: 236 239 233;
+    --line: 221 226 217;
+    --line-strong: 178 187 174;
+    --ink: 25 33 28;
+    --ink-2: 70 81 73;
+    --ink-3: 95 106 98;
+    --brand: 23 92 54;
+    --brand-hover: 16 71 41;
+    --brand-soft: 226 238 229;
+    --brand-ink: 20 84 49;
+    --ok: 24 101 58;
+    --ok-soft: 226 240 230;
+    --warn: 132 82 0;
+    --warn-soft: 251 239 210;
+    --danger: 163 40 32;
+    --danger-soft: 251 231 227;
+    --info: 31 84 140;
+    --info-soft: 227 237 247;
+    --rail: 15 45 29;
+    --rail-ink: 190 210 196;
+    --rail-active: 32 74 50;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --canvas: 17 21 18;
+    --surface: 25 30 26;
+    --raised: 31 37 33;
+    --sunken: 13 16 14;
+    --line: 45 53 47;
+    --line-strong: 82 95 86;
+    --ink: 233 237 232;
+    --ink-2: 184 194 186;
+    --ink-3: 149 161 152;
+    --brand: 44 122 78;
+    --brand-hover: 54 140 91;
+    --brand-soft: 29 53 39;
+    --brand-ink: 131 205 160;
+    --ok: 128 204 156;
+    --ok-soft: 27 52 37;
+    --warn: 232 185 100;
+    --warn-soft: 58 45 20;
+    --danger: 244 150 139;
+    --danger-soft: 66 31 28;
+    --info: 145 191 238;
+    --info-soft: 27 45 66;
+    --rail: 12 27 18;
+    --rail-ink: 176 197 183;
+    --rail-active: 29 61 42;
+  }
+
+  html { @apply bg-canvas text-ink; -webkit-text-size-adjust: 100%; }
+  body { @apply font-sans text-base antialiased; font-variant-numeric: tabular-nums; }
+  h1, h2, h3, h4 { @apply font-semibold; text-wrap: balance; }
+  ::selection { @apply bg-brand text-white; }
+  input::placeholder, textarea::placeholder { @apply text-ink-3 opacity-100; }
+  input, textarea { caret-color: rgb(var(--brand-ink)); }
+  :focus-visible { outline: 2px solid rgb(var(--brand-ink)); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--line-strong)) transparent; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  }
+}
+
+@layer components {
+  .icon { width: 1.125rem; height: 1.125rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---------- Estructura ---------- */
+  .app { @apply min-h-screen; }
+  .rail { @apply fixed inset-y-0 left-0 z-40 flex w-56 flex-col bg-rail text-rail-ink transition-transform duration-200; }
+  .rail-brand { @apply flex h-14 flex-none items-center gap-2.5 px-4 text-white; }
+  .rail-nav { @apply flex-1 overflow-y-auto px-2 py-2; }
+  .rail-group { @apply mt-4 first:mt-0; }
+  .rail-title { @apply px-2.5 pb-1 text-xs text-rail-ink; }
+  .rail-link { @apply flex h-9 w-full items-center gap-2.5 rounded px-2.5 text-left font-medium transition-colors hover:bg-rail-active hover:text-white; }
+  .rail-link[aria-current='page'] { @apply bg-rail-active text-white; }
+  .rail :focus-visible { outline-color: #fff; outline-offset: -2px; }
+  .rail-foot { @apply flex-none border-t border-white/10 px-2 py-2; }
+  .rail-veil { @apply fixed inset-0 z-30 hidden bg-black/50; }
+  .content { @apply flex min-h-screen min-w-0 flex-col lg:pl-56; }
+  .page-head { @apply sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2 lg:px-6; }
+  .page-title { @apply text-lg font-semibold; }
+  .page { @apply w-full flex-1 space-y-4 px-4 py-4 lg:px-6; }
+  .user-chip { @apply hidden items-center gap-2 border-l border-line pl-4 text-sm text-ink-2 md:flex; }
+
+  @media (max-width: 1023px) {
+    .rail { transform: translateX(-100%); visibility: hidden; }
+    .rail-open .rail { transform: none; visibility: visible; }
+    .rail-open .rail-veil { display: block; }
+  }
+
+  /* Barra superior del cajero */
+  .topbar { @apply sticky top-0 z-20 flex h-14 items-center gap-3 bg-rail px-3 text-rail-ink sm:px-5; }
+  .topbar-link { @apply flex h-9 items-center gap-2 whitespace-nowrap rounded px-3 font-medium transition-colors hover:bg-rail-active hover:text-white; }
+  .topbar-link[aria-current='page'] { @apply bg-rail-active text-white; }
+  .topbar :focus-visible { outline-color: #fff; }
+
+  /* App instalada sin barra de título: el encabezado ocupa su lugar, deja
+     libre el espacio de los botones de la ventana y sirve para moverla. */
+  @media (display-mode: window-controls-overlay) {
+    :root { --ventana-der: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
+    body::before { content: ''; position: fixed; left: env(titlebar-area-x, 0); top: 0; width: env(titlebar-area-width, 100%); height: env(titlebar-area-height, 0); pointer-events: none; -webkit-app-region: drag; app-region: drag; }
+    .page-head, .topbar { padding-right: calc(var(--ventana-der) + 1rem); -webkit-app-region: drag; app-region: drag; }
+    .rail-brand, .topbar { padding-left: calc(env(titlebar-area-x, 0px) + 1rem); }
+    .rail-brand { -webkit-app-region: drag; app-region: drag; }
+    .page-head :is(a, button, input, select, label), .topbar :is(a, button), .rail-nav, .rail-foot, .rail-veil, .modal, .suggest { -webkit-app-region: no-drag; app-region: no-drag; }
+  }
+
+  /* ---------- Superficies ---------- */
+  .panel { @apply rounded-lg border border-line bg-surface; }
+  .panel-head { @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-2.5; }
+  .panel-title { @apply text-base font-semibold; }
+  .panel-note { @apply text-sm text-ink-3; }
+  .toolbar { @apply flex flex-wrap items-center gap-2; }
+
+  /* Cifras en una sola franja, separadas por líneas */
+  .figures { @apply grid gap-px overflow-hidden rounded-lg border border-line bg-line; }
+  .figure { @apply bg-surface px-4 py-3; }
+  .figure-label { @apply text-sm text-ink-2; }
+  .figure-value { @apply mt-0.5 block text-xl font-semibold; }
+  .figure-note { @apply mt-0.5 text-sm text-ink-3; }
+
+  /* Estado de cuenta: concepto a la izquierda, monto a la derecha */
+  .ledger > div { @apply flex items-baseline justify-between gap-4 border-b border-line py-2; }
+  .ledger > div:last-child { @apply border-b-0; }
+  .ledger dt { @apply text-ink-2; }
+  .ledger dd { @apply text-right font-medium; }
+  .ledger .ledger-total { @apply border-b-0 border-t border-line-strong font-semibold; }
+  .ledger .ledger-total dt { @apply text-ink; }
+  .ledger .ledger-total dd { @apply text-lg font-semibold; }
+
+  /* ---------- Botones ---------- */
+  .btn { @apply inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded border border-transparent px-3.5 font-medium transition-colors; }
+  .btn:disabled, .btn[aria-disabled='true'] { @apply cursor-not-allowed opacity-55; }
+  .btn-primary { @apply bg-brand text-white hover:bg-brand-hover; }
+  .btn-secondary { @apply border-line-strong bg-surface text-ink hover:bg-sunken; }
+  .btn-ghost { @apply text-ink-2 hover:bg-sunken hover:text-ink; }
+  .btn-danger { @apply bg-[#a32820] text-white hover:bg-[#83201a]; }
+  .btn-danger-ghost { @apply text-danger hover:bg-danger-soft; }
+  .btn-sm { @apply h-8 px-2.5 text-sm; }
+  .btn-lg { @apply h-12 px-5 text-lg font-semibold; }
+  .btn-icon { @apply w-9 px-0; }
+  .btn-icon.btn-sm { @apply w-8; }
+  @media (pointer: coarse) { .btn:not(.btn-lg) { min-height: 2.75rem; } .btn-icon { min-width: 2.75rem; } }
+
+  /* ---------- Formularios ---------- */
+  .label { @apply mb-1 block text-sm font-medium text-ink-2; }
+  .hint { @apply mt-1 text-sm text-ink-3; }
+  .input { @apply block h-9 w-full min-w-0 rounded border border-line-strong bg-surface px-3 text-base text-ink transition-colors hover:border-ink-3; }
+  .input:focus { @apply border-brand-ink; outline: 2px solid rgb(var(--brand-ink) / .28); outline-offset: 0; }
+  .input:disabled { @apply cursor-not-allowed bg-sunken text-ink-3; }
+  textarea.input { @apply h-auto py-2; }
+  input[type='file'].input { @apply h-auto py-1.5; }
+  select.input { @apply pr-8; }
+  .input-lg { @apply h-11 text-lg; }
+  .search { @apply relative min-w-0; }
+  .search .icon { @apply pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3; }
+  .search .input { @apply pl-9; }
+  .money { @apply relative; }
+  .money::before { content: 'Q'; @apply pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3; }
+  .money .input { @apply pl-7; }
+  input[type='checkbox'], input[type='radio'] { accent-color: rgb(var(--brand)); }
+
+  /* Opción de un grupo de radios */
+  .opcion { @apply flex h-9 cursor-pointer items-center justify-center gap-2 rounded border border-line-strong font-medium hover:bg-sunken has-[:checked]:border-brand-ink has-[:checked]:bg-brand-soft; }
+
+  /* Listas de sugerencias (cliente, categoría) */
+  .suggest { @apply absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded border border-line-strong bg-surface p-1 shadow-pop; }
+  .suggest-item { @apply cursor-pointer rounded px-2.5 py-1.5 hover:bg-sunken; }
+  .suggest-item[aria-selected='true'] { @apply bg-brand-soft; }
+
+  /* ---------- Selección ---------- */
+  .seg { @apply inline-flex rounded border border-line-strong bg-surface p-0.5; }
+  .seg-item { @apply flex h-8 items-center justify-center gap-1.5 rounded-[3px] px-3 text-sm font-medium text-ink-2 transition-colors hover:text-ink; }
+  .seg-item.is-active { @apply bg-brand text-white; }
+  .tabs { @apply flex gap-5 overflow-x-auto border-b border-line px-4; }
+  .tab { @apply flex h-11 items-center gap-2 whitespace-nowrap font-medium text-ink-2 transition-colors hover:text-ink; }
+  .tab:focus-visible { outline-offset: -2px; }
+  .tab.is-active { @apply text-brand-ink; box-shadow: inset 0 -2px rgb(var(--brand-ink)); }
+
+  /* ---------- Tablas ---------- */
+  .tbl-wrap { @apply relative overflow-x-auto; }
+  .tbl { @apply w-full border-collapse text-left; }
+  .tbl th { @apply whitespace-nowrap border-b border-line bg-raised px-3 py-2 text-sm font-medium text-ink-2; }
+  .tbl td { @apply border-b border-line px-3 py-2 align-middle; }
+  .tbl tbody tr:last-child td { @apply border-b-0; }
+  .tbl tbody tr:hover td { @apply bg-raised; }
+  .tbl th:first-child, .tbl td:first-child { @apply pl-4; }
+  .tbl th:last-child, .tbl td:last-child { @apply pr-4; }
+  .tbl .num { @apply whitespace-nowrap text-right; }
+  .tbl .main { @apply font-medium text-ink; }
+  .tbl .sub { @apply text-sm font-normal text-ink-3; }
+  .tbl .acts { @apply whitespace-nowrap text-right; }
+  @media (max-width: 1365px) { .tbl th, .tbl td { @apply px-2; } .tbl th:first-child, .tbl td:first-child { @apply pl-4; } .tbl th:last-child, .tbl td:last-child { @apply pr-4; } .tbl .acts .btn-sm { @apply px-2; } }
+  .tbl tr.is-void td { @apply text-ink-3; }
+  /* En celular cada fila se apila en dos columnas con su encabezado, para
+     que montos y acciones no queden escondidos. data-th lo pone ui.js. */
+  @media (max-width: 639px) {
+    .tbl-stack thead { @apply hidden; }
+    .tbl-stack, .tbl-stack tbody { @apply block; }
+    .tbl-stack tr { @apply grid grid-cols-2 gap-x-4 gap-y-2 border-b border-line px-4 py-3; }
+    .tbl-stack tr:last-child { @apply border-b-0; }
+    .tbl.tbl-stack tbody td { @apply block min-w-0 border-0 p-0 text-left; overflow-wrap: anywhere; }
+    .tbl-stack td[data-th]::before { content: attr(data-th); @apply block text-sm font-normal text-ink-3; }
+    .tbl-stack td[colspan], .tbl-stack td:first-child, .tbl-stack .acts { @apply col-span-2; }
+    .tbl-stack td:first-child::before { content: none; }
+    .tbl-stack td:first-child { @apply font-semibold; }
+    .tbl-stack .acts { @apply flex flex-wrap gap-2 whitespace-normal; }
+    .tbl-stack .acts .btn { @apply border-line-strong; }
+    .tbl-stack .acts:empty { @apply hidden; }
+  }
+  /* Igual, pero desde tableta: para tablas con muchas columnas. */
+  @media (max-width: 1279px) {
+    .tbl-stack-lg thead { @apply hidden; }
+    .tbl-stack-lg, .tbl-stack-lg tbody { @apply block; }
+    .tbl-stack-lg tr { @apply grid grid-cols-2 gap-x-4 gap-y-2 border-b border-line px-4 py-3; }
+    .tbl-stack-lg tr:last-child { @apply border-b-0; }
+    .tbl.tbl-stack-lg tbody td { @apply block min-w-0 border-0 p-0 text-left; overflow-wrap: anywhere; }
+    .tbl-stack-lg td[data-th]::before { content: attr(data-th); @apply block text-sm font-normal text-ink-3; }
+    .tbl-stack-lg td[colspan], .tbl-stack-lg td:first-child, .tbl-stack-lg .acts { @apply col-span-2; }
+    .tbl-stack-lg td:first-child::before { content: none; }
+    .tbl-stack-lg td:first-child { @apply font-semibold; }
+    .tbl-stack-lg .acts { @apply flex flex-wrap gap-2 whitespace-normal; }
+    .tbl-stack-lg .acts .btn { @apply border-line-strong; }
+    .tbl-stack-lg .acts:empty { @apply hidden; }
+    @media (min-width: 640px) {
+      .tbl-stack-lg tr { @apply grid-cols-4; }
+      .tbl-stack-lg .acts { @apply col-span-3 justify-end; }
+    }
+  }
+  /* Portátil: la categoría pasa bajo el nombre y las acciones caben. */
+  .categoria-junto { @apply hidden; }
+  @media (min-width: 1280px) and (max-width: 1439px) { .tbl .col-categoria { @apply hidden; } .categoria-junto { @apply block; } }
+
+  .tbl-scroll { @apply relative max-h-72 overflow-auto rounded border border-line; }
+  .tbl-scroll th { @apply sticky top-0 z-10; }
+  .sortable { @apply font-medium hover:text-ink; }
+  [aria-sort='ascending'] .sortable::after, [aria-sort='descending'] .sortable::after { content: ''; display: inline-block; margin-left: .35rem; vertical-align: .15em; border: 4px solid transparent; border-top-width: 0; border-bottom: 5px solid currentColor; }
+  [aria-sort='descending'] .sortable::after { transform: rotate(180deg); }
+  .thumb { @apply flex h-9 w-9 flex-none items-center justify-center overflow-hidden rounded border border-line bg-raised text-ink-3; }
+  .thumb img { @apply h-full w-full object-cover; }
+
+  /* ---------- Estados ---------- */
+  .badge { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-xs font-medium; }
+  .badge-neutral { @apply bg-sunken text-ink-2; }
+  .badge-ok { @apply bg-ok-soft text-ok; }
+  .badge-warn { @apply bg-warn-soft text-warn; }
+  .badge-danger { @apply bg-danger-soft text-danger; }
+  .badge-info { @apply bg-info-soft text-info; }
+  .notice { @apply flex items-start gap-2.5 rounded-lg border px-4 py-3; }
+  .notice-warn { @apply border-warn/35 bg-warn-soft text-warn; }
+  .notice-info { @apply border-info/30 bg-info-soft text-info; }
+  .empty { @apply flex flex-col items-center px-6 py-10 text-center text-ink-3; }
+  .empty .icon { @apply mb-2 h-6 w-6; }
+  .empty strong { @apply font-medium text-ink; }
+  .skeleton { @apply block h-3.5 rounded bg-sunken; animation: skeleton 1.2s ease-in-out infinite alternate; }
+
+  /* ---------- Ventanas ---------- */
+  .modal { @apply fixed inset-0 z-50 flex items-center justify-center bg-[#0a140e]/55 p-3 sm:p-4; }
+  .modal-box { @apply flex max-h-[92vh] w-full flex-col rounded-xl border border-line bg-surface shadow-modal; }
+  .modal-head { @apply flex flex-none items-start justify-between gap-4 border-b border-line px-5 py-3.5; }
+  .modal-title { @apply text-lg font-semibold; }
+  .modal-body { @apply min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4; }
+  .modal-foot { @apply flex flex-none flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3; }
+  .modal-form { @apply flex min-h-0 flex-1 flex-col; }
+
+  .toasts { @apply pointer-events-none fixed bottom-4 right-4 z-[80] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2; }
+  .toast { @apply pointer-events-auto flex items-start gap-2.5 rounded-lg border border-line-strong bg-surface px-3.5 py-3 font-medium shadow-pop transition duration-200; }
+  .toast.is-off { @apply translate-y-2 opacity-0; }
+  .toast .icon { @apply mt-px text-ok; }
+  .toast-error .icon { @apply text-danger; }
+
+  /* ---------- Punto de venta ---------- */
+  .pos { @apply grid min-h-0 flex-1 lg:h-[calc(100vh-3.5rem)] lg:flex-none lg:grid-cols-[minmax(0,1fr)_25rem]; }
+  .pos-catalog { @apply flex min-h-0 min-w-0 flex-col; }
+  .pos-search { @apply flex-none border-b border-line bg-surface px-4 py-3; }
+  .pos-grid { @apply grid flex-1 content-start gap-2 overflow-y-auto p-4; grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr)); }
+  /* No calcular estilo de las fichas fuera de pantalla: con catálogos
+     grandes era lo que congelaba el buscador. */
+  .pos-item { @apply flex w-full cursor-pointer flex-col rounded-lg border border-line bg-surface p-3 text-left transition-colors hover:border-brand-ink; content-visibility: auto; contain-intrinsic-size: auto 104px; }
+  .pos-item:active { @apply bg-brand-soft; }
+  .pos-sale { @apply flex min-h-0 flex-col border-t border-line bg-surface lg:border-l lg:border-t-0; }
+  .pos-lines { @apply min-h-[7rem] flex-1 overflow-y-auto; }
+  .pos-line { @apply border-b border-line px-4 py-2.5; }
+  .pos-line.is-short { @apply bg-danger-soft; }
+  .pos-checkout { @apply flex-none space-y-3 border-t border-line-strong bg-raised px-4 py-3; }
+  .stepper { @apply inline-flex h-8 overflow-hidden rounded border border-line-strong bg-surface; }
+  .stepper button { @apply flex w-8 items-center justify-center text-ink-2 hover:bg-sunken; }
+  .stepper input { @apply w-16 border-x border-line bg-transparent text-center font-medium; }
+  .btn-pago-opt { @apply flex h-9 items-center justify-center gap-1.5 rounded border border-line-strong bg-surface font-medium text-ink-2 transition-colors hover:text-ink; }
+  .btn-pago-opt.is-active { @apply border-brand bg-brand text-white; }
+
+  input[type='number'].plain { appearance: textfield; -moz-appearance: textfield; }
+  input[type='number'].plain::-webkit-inner-spin-button, input[type='number'].plain::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+}
+
+@keyframes skeleton { to { opacity: .5; } }
+
+/* Ticket térmico de 80 mm. Lo que no se imprime lleva .no-print */
+@media print {
+  @page { size: 80mm auto; margin: 0; }
+  html, body { background: #fff !important; color: #000 !important; }
+  .no-print { display: none !important; }
+  .content { padding: 0 !important; min-height: 0 !important; }
+  .modal { position: static !important; display: block; padding: 0; background: none; }
+  .modal-box { max-width: none; max-height: none; border: 0; box-shadow: none; }
+  #ticket-impresion {
+    display: block !important; width: 100%; padding: 8px;
+    font: 12px/1.2 'Courier New', Courier, monospace; color: #000;
+  }
+}

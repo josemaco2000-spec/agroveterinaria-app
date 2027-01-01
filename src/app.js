@@ -84,7 +84,7 @@ formLogin.addEventListener('submit', async (e) => {
     e.preventDefault() // Evita que la página se recargue
 
     // Cambiar estado del botón
-    btnSubmit.textContent = 'Iniciando...'
+    btnSubmit.textContent = 'Verificando…'
     btnSubmit.disabled = true
     mensajeError.classList.add('hidden')
 
@@ -113,7 +113,7 @@ formLogin.addEventListener('submit', async (e) => {
         mensajeError.classList.remove('hidden')
     } finally {
         // Restaurar el botón
-        btnSubmit.textContent = 'Iniciar Sesión'
+        btnSubmit.textContent = 'Iniciar sesión'
         btnSubmit.disabled = false
     }
 })

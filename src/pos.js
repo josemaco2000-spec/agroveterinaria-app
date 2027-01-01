@@ -15,13 +15,7 @@ let tipoPagoSeleccionado = 'EFECTIVO'
 function actualizarStatusConexionUI() {
     const badge = document.getElementById('status-conexion')
     if (badge) {
-        if (navigator.onLine) {
-            badge.textContent = '🟢 En Línea'
-            badge.className = 'bg-emerald-600 text-white text-xs px-2.5 py-1 rounded-full font-semibold uppercase'
-        } else {
-            badge.textContent = '🔴 Modo Offline'
-            badge.className = 'bg-red-600 text-white text-xs px-2.5 py-1 rounded-full font-semibold uppercase animate-pulse'
-        }
+        window.UI.pintarConexion(badge)
     }
 
     actualizarBadgeVentasPendientes()
@@ -48,10 +42,10 @@ async function actualizarBadgeVentasPendientes() {
 // dispara al reconectar); acá solo reaccionamos para refrescar esta UI.
 window.addEventListener('sync-queue:completado', async ({ detail }) => {
     if (detail.procesadas > 0) {
-        alert(`✅ Sincronización: ${detail.procesadas} venta(s)/ajuste(s) offline guardado(s) en la nube.`)
+        mostrarToast(`Sincronización: ${detail.procesadas} venta(s)/ajuste(s) offline guardado(s) en la nube.`)
     }
     if (detail.fallidasDefinitivas > 0) {
-        alert(`⚠️ ${detail.fallidasDefinitivas} operación(es) offline NO se pudieron sincronizar (requieren revisión del administrador).`)
+        alert(`${detail.fallidasDefinitivas} operación(es) offline NO se pudieron sincronizar (requieren revisión del administrador).`)
     }
     actualizarBadgeVentasPendientes()
     await Promise.all([cargarCatalogo(), cargarClientesPOS()])
@@ -124,10 +118,8 @@ async function alCambiarCliente(cli) {
         if (badgeCredito) {
             const saldoFmt = Number(cli.saldo_actual).toFixed(2)
             const limiteFmt = Number(cli.limite_credito).toFixed(2)
-            badgeCredito.textContent = `Saldo: Q${saldoFmt} / Límite: Q${limiteFmt}`
-            badgeCredito.className = Number(cli.saldo_actual) >= Number(cli.limite_credito)
-                ? 'text-[11px] font-bold px-2 py-0.5 rounded bg-red-100 text-red-800'
-                : 'text-[11px] font-bold px-2 py-0.5 rounded bg-green-100 text-green-800'
+            badgeCredito.textContent = `Debe Q${saldoFmt} de Q${limiteFmt}`
+            badgeCredito.className = `badge ${Number(cli.saldo_actual) >= Number(cli.limite_credito) ? 'badge-danger' : 'badge-ok'}`
             badgeCredito.classList.remove('hidden')
         }
 
@@ -183,7 +175,7 @@ async function cargarFincasDelClientePOS(clienteId) {
             fincas.forEach(f => {
                 const opt = document.createElement('option')
                 opt.value = f.id
-                opt.textContent = `🏡 ${f.nombre_finca} (${f.tipo_explotacion || 'General'})`
+                opt.textContent = `${f.nombre_finca} (${f.tipo_explotacion || 'General'})`
                 selectFinca.appendChild(opt)
             })
         }
@@ -199,7 +191,7 @@ document.querySelectorAll('.btn-pago-opt').forEach(btn => {
         const tipo = btn.getAttribute('data-tipo')
         
         if (tipo === 'CREDITO' && !clienteSeleccionadoId) {
-            alert("⚠️ Para realizar una venta a crédito debes seleccionar un cliente registrado.")
+            alert("Para realizar una venta a crédito debes seleccionar un cliente registrado.")
             return
         }
 
@@ -209,19 +201,13 @@ document.querySelectorAll('.btn-pago-opt').forEach(btn => {
 
 function actualizarSeleccionTipoPago(tipo) {
     tipoPagoSeleccionado = tipo
-    document.querySelectorAll('.btn-pago-opt').forEach(btn => {
-        if (btn.getAttribute('data-tipo') === tipo) {
-            btn.className = 'btn-pago-opt py-1.5 px-2 rounded-md transition text-center bg-white text-green-800 shadow-sm font-bold'
-        } else {
-            btn.className = 'btn-pago-opt py-1.5 px-2 rounded-md transition text-center text-gray-600 hover:text-gray-900 font-semibold'
-        }
-    })
+    PosVista.marcarPago(tipo)
 }
 
 // 2. Cargar Catálogo de Presentaciones Disponibles (ÚNICAMENTE STOCK ÁREA DE VENTA)
 async function cargarCatalogo() {
     const grid = document.getElementById('grid-productos')
-    grid.innerHTML = '<div class="col-span-full text-center py-12 text-gray-500 font-medium">Cargando presentaciones de productos del Área de Venta...</div>'
+    if (catalogo.length === 0) grid.innerHTML = PosVista.CATALOGO_CARGANDO
 
     await garantizarCatalogoSincronizado()
     catalogo = await window.SyncCatalogo.obtenerCatalogoLocal()
@@ -238,7 +224,7 @@ function renderCatalogo(items) {
     grid.innerHTML = ''
 
     if (!items || items.length === 0) {
-        grid.innerHTML = '<div class="col-span-full text-center py-12 text-gray-400 font-medium italic">No se encontraron productos disponibles con stock.</div>'
+        grid.innerHTML = PosVista.mensajeCatalogo('Ningún producto con existencia', 'Prueba con otro nombre o código, o traslada existencia al Área de Venta.')
         return
     }
 
@@ -253,71 +239,7 @@ function renderCatalogo(items) {
     })
 
     // 2. Renderizar una tarjeta por grupo
-    let gridHtml = ''
-    grupos.forEach(({ prod, presentaciones }) => {
-        const stockBase = Number(prod.stock_base) || 0
-        const tieneVarias = presentaciones.length > 1
-
-        // Imagen / placeholder
-        const imgHtml = prod.imagen_url
-            ? `<img src="${prod.imagen_url}" alt="${prod.nombre}" class="w-full h-32 object-cover group-hover:scale-105 transition-transform duration-300">`
-            : `<div class="w-full h-full flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 bg-slate-200/60 dark:bg-forest-950/80">
-                <svg class="w-10 h-10 opacity-40 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
-                </svg>
-               </div>`
-
-        // Indicador de presentaciones disponibles
-        const badgePres = tieneVarias
-            ? `<span class="text-[10px] text-sky-400 font-bold">${presentaciones.length} presentaciones</span>`
-            : `<span class="text-xs font-bold text-emerald-400">${presentaciones[0].nombre_presentacion}</span>`
-
-        // Botón: si hay 1 presentación muestra el precio; si hay varias muestra "Ver opciones"
-        const pres0 = presentaciones[0]
-        const precio0Fmt = Number(pres0.precio_venta || 0).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-        const btnLabel = tieneVarias
-            ? `<span class="text-sm leading-none">📦</span><span>Ver presentaciones</span>`
-            : `<span class="text-sm leading-none">+</span><span>Agregar &mdash; Q${precio0Fmt}</span>`
-
-        gridHtml += `
-            <div class="glass-card rounded-2xl overflow-hidden flex flex-col justify-between border border-slate-200 dark:border-slate-800/80 hover:border-emerald-500/50 transition duration-300 group shadow-md hover:shadow-xl bg-white/80 dark:bg-slate-900/40"
-                 data-producto-id="${prod.id}">
-                <!-- Imagen -->
-                <div class="w-full h-32 bg-slate-100 dark:bg-forest-950 flex items-center justify-center overflow-hidden relative border-b border-slate-200 dark:border-slate-800/60">
-                    ${imgHtml}
-                    <span class="absolute top-2 left-2 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/30 backdrop-blur-xs shadow-xs">
-                        ${prod.categoria || 'General'}
-                    </span>
-                    ${prod.codigo_barras ? `<span class="absolute top-2 right-2 text-[10px] font-mono px-2 py-0.5 rounded-md bg-slate-900/90 text-white backdrop-blur-xs font-bold shadow-xs">📦 ${prod.codigo_barras}</span>` : ''}
-                </div>
-
-                <!-- Cuerpo -->
-                <div class="p-4 flex-1 flex flex-col justify-between space-y-3">
-                    <div>
-                        <h3 class="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base leading-snug line-clamp-2 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">${prod.nombre}</h3>
-                        <div class="mt-1">${badgePres}</div>
-                    </div>
-
-                    <div class="space-y-2.5">
-                        <div class="flex items-center justify-between text-xs pt-2.5 border-t border-slate-200 dark:border-slate-800/60">
-                            <div class="flex flex-col">
-                                <span class="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider">Stock Base</span>
-                                <span class="font-bold text-slate-800 dark:text-slate-200">${stockBase.toFixed(3)} ${prod.unidad_base}</span>
-                            </div>
-                        </div>
-
-                        <!-- Botón: directo (1 pres) o abre modal (>1 pres) -->
-                        <button class="btn-agregar-carrito w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 active:scale-[0.98] text-white font-bold text-xs shadow-md shadow-emerald-900/20 transition duration-200 flex items-center justify-center gap-1.5"
-                                data-producto-id="${prod.id}">
-                            ${btnLabel}
-                        </button>
-                    </div>
-                </div>
-            </div>
-        `
-    })
-
-    grid.innerHTML = gridHtml
+    grid.innerHTML = [...grupos.values()].map(PosVista.ficha).join('')
 
     // 3. Asignar eventos
     grid.querySelectorAll('.btn-agregar-carrito').forEach(btn => {
@@ -337,70 +259,8 @@ function renderCatalogo(items) {
     })
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Modal rápido de selección de presentación (POS)
-// Se inyecta una única vez en el DOM; se reutiliza para cada producto.
-// ─────────────────────────────────────────────────────────────────────────────
-;(function inyectarModalPresentacionesPOS() {
-    if (document.getElementById('modal-pres-pos')) return   // ya existe
-    const el = document.createElement('div')
-    el.id = 'modal-pres-pos'
-    el.className = 'hidden fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4'
-    el.innerHTML = `
-        <div class="bg-slate-900 border border-emerald-500/30 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-pop-in">
-            <!-- Header -->
-            <div class="flex items-start justify-between px-5 pt-5 pb-3 border-b border-slate-800">
-                <div>
-                    <h3 id="modal-pres-pos-titulo" class="font-extrabold text-white text-base leading-snug">Seleccionar presentación</h3>
-                    <p id="modal-pres-pos-stock" class="text-xs text-slate-400 mt-0.5"></p>
-                </div>
-                <button id="modal-pres-pos-cerrar" class="text-slate-400 hover:text-white text-2xl leading-none ml-4 shrink-0">&times;</button>
-            </div>
-            <!-- Lista de presentaciones -->
-            <div id="modal-pres-pos-lista" class="p-4 flex flex-col gap-2 max-h-72 overflow-y-auto"></div>
-        </div>
-    `
-    document.body.appendChild(el)
-
-    // Cerrar al hacer clic fuera del panel o en el botón X
-    el.addEventListener('click', e => { if (e.target === el) el.classList.add('hidden') })
-    document.getElementById('modal-pres-pos-cerrar').addEventListener('click', () => el.classList.add('hidden'))
-})()
-
-/** Abre el modal rápido mostrando las presentaciones del producto. */
 function abrirModalPresentacionesPOS(prod, presentaciones) {
-    const modal   = document.getElementById('modal-pres-pos')
-    const titulo  = document.getElementById('modal-pres-pos-titulo')
-    const stockEl = document.getElementById('modal-pres-pos-stock')
-    const lista   = document.getElementById('modal-pres-pos-lista')
-
-    titulo.textContent  = prod.nombre
-    stockEl.textContent = `Stock: ${Number(prod.stock_base).toFixed(3)} ${prod.unidad_base}`
-
-    // Construir botones por presentación
-    lista.innerHTML = ''
-    presentaciones.forEach(pres => {
-        const factor    = Number(pres.factor_conversion) || 1
-        const precio    = Number(pres.precio_venta || 0)
-        const precioFmt = precio.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-        // Mostrar equivalencia en unidad base si difiere del nombre de la presentación
-        const esMisma   = pres.nombre_presentacion.toLowerCase().trim() === prod.unidad_base?.toLowerCase().trim() || factor === 1
-        const hint      = esMisma ? '' : ` <span class="text-emerald-400 font-bold">(${factor} ${prod.unidad_base})</span>`
-
-        const btn = document.createElement('button')
-        btn.className = 'w-full flex items-center justify-between bg-slate-800 hover:bg-emerald-700/30 border border-slate-700 hover:border-emerald-500 text-white text-sm font-semibold px-4 py-3 rounded-2xl transition active:scale-[0.98]'
-        btn.innerHTML = `
-            <span>${pres.nombre_presentacion}${hint}</span>
-            <span class="text-emerald-400 font-black text-base">Q${precioFmt}</span>
-        `
-        btn.addEventListener('click', () => {
-            agregarAlCarrito(pres)                                // mantiene factor_conversion, precio_venta, presentacion_id
-            document.getElementById('modal-pres-pos').classList.add('hidden')
-        })
-        lista.appendChild(btn)
-    })
-
-    modal.classList.remove('hidden')
+    PosVista.elegirPresentacion(prod, presentaciones, agregarAlCarrito)
 }
 
 // 3. Filtro de Búsqueda en tiempo real (opera sobre grupos de productos)
@@ -435,6 +295,8 @@ function filtrarCatalogo() {
     renderCatalogo(filtrados)
 }
 
+PosVista.alPresionarEnter(inputBusqueda, filtrarCatalogo)
+
 // 4. Gestión del Carrito
 function agregarAlCarrito(presItem) {
     const prod = presItem.productos
@@ -448,7 +310,7 @@ function agregarAlCarrito(presItem) {
 
     // Si agregamos 1 más de esta presentación, requerimos `factor` adicional
     if ((stockBaseUsado + factor) > stockBaseTotal) {
-        alert(`⚠️ Stock insuficiente. El stock base disponible de "${prod.nombre}" es de ${stockBaseTotal.toFixed(2)} ${prod.unidad_base}.`)
+        alert(`Stock insuficiente. El stock base disponible de "${prod.nombre}" es de ${stockBaseTotal.toFixed(2)} ${prod.unidad_base}.`)
         return
     }
 
@@ -543,24 +405,13 @@ document.getElementById('btn-vaciar-carrito')?.addEventListener('click', () => {
 function renderCarrito() {
     const lista = document.getElementById('lista-carrito')
     const totalEl = document.getElementById('total-carrito')
-    const btnCompletar = document.getElementById('btn-completar-venta')
 
     if (!lista || !totalEl) return
-    lista.innerHTML = ''
 
     if (carrito.length === 0) {
-        lista.innerHTML = `
-            <div class="glass-card rounded-2xl p-6 text-center text-slate-400">
-                <span class="text-3xl block mb-2">🛒</span>
-                <p class="text-xs font-bold text-slate-300">El carrito está vacío</p>
-                <p class="text-[11px] text-slate-400 mt-1">Haz clic en "+ Agregar" en los productos del catálogo</p>
-            </div>
-        `
-        totalEl.textContent = 'Q0.00'
-        if (btnCompletar) {
-            btnCompletar.disabled = true
-            btnCompletar.innerHTML = '<span>💳 Registrar Venta (POS)</span>'
-        }
+        lista.innerHTML = PosVista.VENTA_VACIA
+        PosVista.total('Q0.00', 0)
+        PosVista.botonCobrar({ ok: false, vacia: true })
         return
     }
 
@@ -573,9 +424,6 @@ function renderCarrito() {
         const precioEfectivo = window.VentaOffline.precioEfectivo(item)
         const subtotal = window.VentaOffline.subtotalLinea(item)
         granTotal += subtotal
-
-        const subtotalFormateado = subtotal.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-        const precioFormateado = item.precioVenta.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
         // 1. Stock base disponible total del producto
         const stockBaseTotal = Number(item.stockBase) || 0
@@ -607,98 +455,24 @@ function renderCarrito() {
                 precio: Number(p.precio_venta) || 0
             }))
 
-        let selectPresentacionesHtml = ''
-        if (presentacionesProducto.length > 1) {
-            selectPresentacionesHtml = `
-                <select class="select-presentacion-item text-[11px] font-bold bg-slate-100 dark:bg-forest-950 text-slate-800 dark:text-emerald-300 border border-slate-300 dark:border-emerald-500/30 rounded-lg px-2 py-1 outline-none focus:border-emerald-500 shrink-0" data-index="${index}">
-                    ${presentacionesProducto.map(p => `
-                        <option value="${p.id}" ${p.id === item.presentacionId ? 'selected' : ''}>
-                            ${p.nombre} (x${p.factor}) — Q${p.precio.toFixed(2)}
-                        </option>
-                    `).join('')}
-                </select>
-            `
-        } else {
-            selectPresentacionesHtml = `<span class="text-emerald-700 dark:text-emerald-400 font-bold">${item.nombrePresentacion} — Q${precioFormateado} c/u</span>`
-        }
-
-        const cantidadBaseTotalStr = cantidadBaseRequerida.toFixed(2)
-        const stockDisponibleStr = stockDisponibleRestante.toFixed(2)
-        const unidadBaseText = item.unidadBase || 'unidad'
-
-        listaHtml += `
-            <div class="py-3 px-3.5 bg-white/90 dark:bg-forest-950/60 border ${excedeStock ? 'border-rose-500/80 bg-rose-500/10' : 'border-slate-200 dark:border-emerald-500/10'} rounded-2xl space-y-2.5 transition shadow-xs">
-                <!-- Fila Superior: Nombre, Presentación & Botón Max -->
-                <div class="flex items-center justify-between gap-2">
-                    <div class="flex-1 min-w-0">
-                        <div class="font-bold text-slate-900 dark:text-white text-xs truncate">${item.nombreProducto}</div>
-                        <div class="flex items-center gap-1.5 flex-wrap mt-0.5">
-                            ${selectPresentacionesHtml}
-                            ${descPct > 0 ? `<span class="bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] font-extrabold px-1.5 py-0.2 rounded border border-amber-300 dark:border-amber-500/30">Q${precioEfectivo.toFixed(2)} c/u (-${window.VentaOffline.formatearPorcentaje(descPct)}%)</span>` : ''}
-                        </div>
-                    </div>
-                    <!-- Botón Vender Todo el Disponible -->
-                    <button type="button" class="btn-max-item text-[10px] font-extrabold px-2 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30 transition shrink-0 flex items-center gap-1" data-index="${index}" title="Llenar con el máximo stock disponible">
-                        <span>⚡ Max</span>
-                    </button>
-                </div>
-
-                <!-- Fila Media: Input de Cantidad Decimal + Stepper +/- & Subtotal -->
-                <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/60">
-                    <!-- Controles de Cantidad con Input Decimal -->
-                    <div class="flex items-center gap-1">
-                        <div class="flex items-center border border-slate-300 dark:border-slate-700/80 rounded-xl overflow-hidden bg-slate-100 dark:bg-forest-950/90 shadow-xs">
-                            <button type="button" class="btn-restar px-2 py-1 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 font-bold transition text-xs" data-index="${index}">-</button>
-                            <input type="number" step="0.001" min="0.001" class="input-cantidad-item w-16 px-1 py-0.5 text-center text-xs font-extrabold text-slate-900 dark:text-white bg-transparent outline-none border-x border-slate-300 dark:border-slate-700/60" value="${item.cantidad}" data-index="${index}">
-                            <button type="button" class="btn-sumar px-2 py-1 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 font-bold transition text-xs" data-index="${index}">+</button>
-                        </div>
-                    </div>
-
-                    <!-- Subtotal y Acciones -->
-                    <div class="flex items-center gap-2">
-                        <div class="text-right">
-                            <div class="font-extrabold text-slate-900 dark:text-white text-xs">Q${subtotalFormateado}</div>
-                        </div>
-                        <div class="flex items-center gap-1">
-                            <button type="button" class="btn-descuento-item text-[10px] text-amber-700 dark:text-amber-300 hover:text-amber-800 font-extrabold transition px-1.5 py-1 bg-amber-100 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/20 rounded-md" data-index="${index}" title="Cambiar precio (descuento en Q)">
-                                🏷️
-                            </button>
-                            <button type="button" class="btn-eliminar text-[10px] text-rose-600 dark:text-rose-400 hover:text-rose-700 font-extrabold transition px-1.5 py-1 bg-rose-100 dark:bg-rose-500/10 border border-rose-300 dark:border-rose-500/20 rounded-md" data-index="${index}" title="Eliminar ítem">
-                                🗑️
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Fila Inferior: Conversión en Vivo & Estado de Stock -->
-                <div class="flex items-center justify-between text-[10px] font-semibold pt-1 border-t border-slate-100 dark:border-slate-800/40">
-                    <span class="px-2 py-0.5 rounded bg-slate-200 dark:bg-forest-950 text-slate-700 dark:text-slate-300 font-mono font-bold">
-                        = ${cantidadBaseTotalStr} ${unidadBaseText}
-                    </span>
-                    <span class="${excedeStock ? 'text-rose-500 font-extrabold animate-pulse' : 'text-slate-500 dark:text-slate-400'}">
-                        ${excedeStock ? `⚠️ Stock insuficiente (Disp: ${stockDisponibleStr} ${unidadBaseText})` : `Disp: ${stockDisponibleStr} ${unidadBaseText}`}
-                    </span>
-                </div>
-            </div>
-        `
+        listaHtml += PosVista.renglon({
+            item,
+            index,
+            opciones: presentacionesProducto,
+            precioEfectivo,
+            subtotal,
+            descuento: descPct > 0 ? window.VentaOffline.formatearPorcentaje(descPct) : '',
+            base: cantidadBaseRequerida,
+            disponible: stockDisponibleRestante,
+            excede: excedeStock
+        })
     })
 
     lista.innerHTML = listaHtml
 
     const totalFormateado = granTotal.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    totalEl.textContent = `Q${totalFormateado}`
-
-    if (btnCompletar) {
-        if (hayErrorStock) {
-            btnCompletar.disabled = true
-            btnCompletar.innerHTML = '<span>⚠️ Ajustar Cantidad (Stock Excedido)</span>'
-            btnCompletar.className = 'w-full py-3 px-4 rounded-2xl bg-rose-600 opacity-80 cursor-not-allowed text-white font-extrabold text-xs shadow-lg transition'
-        } else {
-            btnCompletar.disabled = false
-            btnCompletar.innerHTML = '<span>💳 Registrar Venta (POS)</span>'
-            btnCompletar.className = 'w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 active:scale-[0.98] text-white font-extrabold text-xs shadow-lg shadow-emerald-900/40 transition'
-        }
-    }
+    PosVista.total(`Q${totalFormateado}`, carrito.length)
+    PosVista.botonCobrar({ ok: !hayErrorStock })
 
     asignarEventosCarrito()
 }
@@ -787,13 +561,8 @@ function solicitarEliminacionItemIndex(index) {
     if (!item) return
 
     if (item.descuentoPorcentaje && item.descuentoPorcentaje > 0) {
-        solicitarAutorizacionAdmin(
-            `Autorizar eliminación de "${item.nombreProducto}" del carrito con descuento`,
-            () => {
-                carrito.splice(index, 1)
-                renderCarrito()
-            }
-        )
+        // El descuento se autorizó con PIN: quitar el renglón también lo pide.
+        solicitarEliminacionItem(item.presentacionId)
     } else {
         carrito.splice(index, 1)
         renderCarrito()
@@ -806,7 +575,7 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
 
     const btnCompletar = document.getElementById('btn-completar-venta')
     const textoOriginal = btnCompletar.innerHTML
-    btnCompletar.innerHTML = '<span>⏳ Procesando venta...</span>'
+    btnCompletar.innerHTML = 'Registrando venta…'
     btnCompletar.disabled = true
 
     try {
@@ -817,7 +586,7 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
         try {
             cliente = await selectorCliente.resolver({ credito: tipoPagoSeleccionado === 'CREDITO' })
         } catch (err) {
-            alert('⚠️ ' + err.message)
+            alert('' + err.message)
             return
         }
 
@@ -837,7 +606,7 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
         if (!navigator.onLine) {
             if (tipoPagoSeleccionado === 'CREDITO') {
                 if (!clienteSeleccionadoId) {
-                    alert("⚠️ No se puede realizar una venta a crédito a Consumidor Final. Selecciona un cliente registrado.")
+                    alert("No se puede realizar una venta a crédito a Consumidor Final. Selecciona un cliente registrado.")
                     btnCompletar.innerHTML = textoOriginal
                     btnCompletar.disabled = false
                     return
@@ -851,7 +620,7 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
                     if ((saldoActual + totalVenta) > limiteCredito) {
                         const disponible = Math.max(0, limiteCredito - saldoActual)
                         const disponibleFmt = disponible.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                        alert(`⚠️ Límite de crédito excedido para "${cliLocal.nombre}". Crédito disponible: Q${disponibleFmt}.`)
+                        alert(`Límite de crédito excedido para "${cliLocal.nombre}". Crédito disponible: Q${disponibleFmt}.`)
                         btnCompletar.innerHTML = textoOriginal
                         btnCompletar.disabled = false
                         return
@@ -907,7 +676,7 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
         // la validación autoritativa de límite de crédito ocurre en el servidor dentro
         // de la RPC, con bloqueo de fila para evitar sobregiros por ventas concurrentes)
         if (tipoPagoSeleccionado === 'CREDITO' && !clienteSeleccionadoId) {
-            alert("⚠️ No se puede realizar una venta a crédito a Consumidor Final. Selecciona un cliente registrado.")
+            alert("No se puede realizar una venta a crédito a Consumidor Final. Selecciona un cliente registrado.")
             btnCompletar.innerHTML = textoOriginal
             btnCompletar.disabled = false
             return
@@ -983,11 +752,11 @@ function renderizarTicket(ventaId, cartItems, totalAmount) {
 
         filasItemsHtml += `
             <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
-                <span style="font-weight: bold;">${item.cantidad}x ${item.nombreProducto}</span>
+                <span style="font-weight: bold;">${item.cantidad}x ${UI.esc(item.nombreProducto)}</span>
                 <span>Q${subtotalForm}</span>
             </div>
             <div style="font-size: 10px; color: #333; margin-bottom: 5px; padding-left: 10px;">
-                ${item.nombrePresentacion} @ Q${precioEfectivo.toFixed(2)} c/u
+                ${UI.esc(item.nombrePresentacion)} @ Q${precioEfectivo.toFixed(2)} c/u
             </div>
         `
     })
@@ -1004,7 +773,7 @@ function renderizarTicket(ventaId, cartItems, totalAmount) {
             <div><strong>Ticket No:</strong> #${shortId}</div>
             <div><strong>Fecha:</strong> ${fechaHora}</div>
             <div><strong>Atendido por:</strong> ${cajeroEmail}</div>
-            <div><strong>Cliente:</strong> ${nombreClienteStr} (NIT: ${nitClienteStr})</div>
+            <div><strong>Cliente:</strong> ${UI.esc(nombreClienteStr)} (NIT: ${UI.esc(nitClienteStr)})</div>
             <div><strong>Pago:</strong> ${tipoPagoSeleccionado}</div>
         </div>
 
@@ -1036,6 +805,7 @@ document.getElementById('btn-imprimir-ticket')?.addEventListener('click', () => 
 
 document.getElementById('btn-nueva-venta')?.addEventListener('click', () => {
     document.getElementById('modal-exito')?.classList.add('hidden')
+    document.getElementById('input-busqueda')?.focus()
 })
 
 // ========================================================
@@ -1050,33 +820,8 @@ const descAccionPin = document.getElementById('desc-accion-pin')
 const btnCancelarPin = document.getElementById('btn-cancelar-pin')
 const btnAplicarDescuentoCart = document.getElementById('btn-aplicar-descuento-cart')
 
-// Toast Notification Helper
 function mostrarToast(mensaje, tipo = 'success') {
-    let container = document.getElementById('toast-container')
-    if (!container) {
-        container = document.createElement('div')
-        container.id = 'toast-container'
-        container.className = 'fixed bottom-6 right-6 z-50 flex flex-col gap-2 pointer-events-none'
-        document.body.appendChild(container)
-    }
-
-    const toast = document.createElement('div')
-    toast.className = `pointer-events-auto px-4 py-3 rounded-2xl text-xs font-extrabold text-white shadow-2xl flex items-center gap-2 border transition-all duration-300 transform translate-y-4 opacity-0 ${
-        tipo === 'success' 
-            ? 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200 shadow-emerald-950/60' 
-            : 'bg-rose-950/90 border-rose-500/50 text-rose-200 shadow-rose-950/60'
-    }`
-    toast.innerHTML = `<span>${tipo === 'success' ? '✅' : '⚠️'}</span><span>${mensaje}</span>`
-    container.appendChild(toast)
-
-    requestAnimationFrame(() => {
-        toast.classList.remove('translate-y-4', 'opacity-0')
-    })
-
-    setTimeout(() => {
-        toast.classList.add('translate-y-4', 'opacity-0')
-        setTimeout(() => toast.remove(), 300)
-    }, 3000)
+    window.UI.aviso(mensaje, tipo)
 }
 
 // Abrir modal PIN con contexto de acción
@@ -1135,23 +880,21 @@ function solicitarEliminacionItem(presentacionId) {
 }
 
 // Interceptar acción: Aplicar descuento a un ítem
-function solicitarDescuentoItem(presentacionId) {
+async function solicitarDescuentoItem(presentacionId) {
     const item = carrito.find(i => i.presentacionId === presentacionId)
     if (!item) return
 
-    const { precioEfectivo, leerPrecio, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
+    const { precioEfectivo, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
     const precioNormal = Number(item.precioVenta) || 0
-    const texto = prompt(
-        `Precio normal de "${item.nombreProducto}" (${item.nombrePresentacion}): Q${precioNormal.toFixed(2)}\n\n¿A qué precio se le dará al cliente, por unidad? (Q)`,
-        precioEfectivo(item).toFixed(2)
-    )
-    if (texto === null) return
-
-    const precioNuevo = leerPrecio(texto)
-    if (precioNuevo === null || precioNuevo > precioNormal) {
-        alert(`⚠️ Ingrese un precio válido en quetzales, entre Q0.00 y Q${precioNormal.toFixed(2)}.`)
-        return
-    }
+    const precioNuevo = await window.PosVista.pedirPrecio({
+        titulo: 'Cambiar precio',
+        detalle: `Precio normal de "${item.nombreProducto}" (${item.nombrePresentacion}): Q${precioNormal.toFixed(2)}`,
+        etiqueta: 'Precio por unidad para el cliente',
+        normal: precioNormal,
+        actual: precioEfectivo(item),
+        queEs: 'precio'
+    })
+    if (precioNuevo === null) return
 
     const pct = porcentajeParaPrecio(precioNormal, precioNuevo)
     abrirModalPinSupervisor(
@@ -1163,22 +906,23 @@ function solicitarDescuentoItem(presentacionId) {
 }
 
 // Interceptar acción: Aplicar descuento global al carrito
-function solicitarDescuentoGlobal() {
-    if (carrito.length === 0) return
-
-    const { totalCarrito, totalNormal, leerPrecio, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
-    const normal = totalNormal(carrito)
-    const texto = prompt(
-        `Total normal del carrito: Q${normal.toFixed(2)}\n\n¿En cuánto se le dejará todo al cliente? (Total final en Q)`,
-        totalCarrito(carrito).toFixed(2)
-    )
-    if (texto === null) return
-
-    const totalNuevo = leerPrecio(texto)
-    if (totalNuevo === null || totalNuevo > normal) {
-        alert(`⚠️ Ingrese un total válido en quetzales, entre Q0.00 y Q${normal.toFixed(2)}.`)
+async function solicitarDescuentoGlobal() {
+    if (carrito.length === 0) {
+        mostrarToast('Agrega productos a la venta antes de aplicar un descuento.', 'error')
         return
     }
+
+    const { totalCarrito, totalNormal, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
+    const normal = totalNormal(carrito)
+    const totalNuevo = await window.PosVista.pedirPrecio({
+        titulo: 'Descuento a toda la venta',
+        detalle: `Total normal del carrito: Q${normal.toFixed(2)}`,
+        etiqueta: 'Total final para el cliente',
+        normal,
+        actual: totalCarrito(carrito),
+        queEs: 'total'
+    })
+    if (totalNuevo === null) return
 
     abrirModalPinSupervisor(
         'discount_global',
@@ -1203,7 +947,7 @@ if (formPinSupervisor) {
 
         if (!inputPin || inputPin.length !== 4 || !/^\d+$/.test(inputPin)) {
             if (errorPinSupervisor) {
-                errorPinSupervisor.textContent = '⚠️ El PIN debe ser exactamente de 4 dígitos numéricos.'
+                errorPinSupervisor.textContent = 'El PIN lleva exactamente 4 números.'
                 errorPinSupervisor.classList.remove('hidden')
             }
             if (modalPinContent) {
@@ -1218,7 +962,7 @@ if (formPinSupervisor) {
         const textoOriginal = btnAutorizar ? btnAutorizar.innerHTML : 'Autorizar'
         if (btnAutorizar) {
             btnAutorizar.disabled = true
-            btnAutorizar.innerHTML = '<span>⏳ Validando...</span>'
+            btnAutorizar.innerHTML = 'Validando…'
         }
 
         try {
@@ -1255,7 +999,7 @@ if (formPinSupervisor) {
                 }
 
                 // Toast de éxito
-                mostrarToast("Autorización de Admin aceptada", "success")
+                mostrarToast("Autorizado por administración", "success")
 
             } else {
                 // PIN Incorrecto
@@ -1263,7 +1007,7 @@ if (formPinSupervisor) {
                     inputPinSupervisor.value = ''
                 }
                 if (errorPinSupervisor) {
-                    errorPinSupervisor.textContent = '⚠️ PIN Incorrecto.'
+                    errorPinSupervisor.textContent = 'PIN incorrecto. Intenta de nuevo.'
                     errorPinSupervisor.classList.remove('hidden')
                 }
                 if (modalPinContent) {
@@ -1276,7 +1020,7 @@ if (formPinSupervisor) {
         } catch (err) {
             console.error("Excepción en validación de PIN:", err)
             if (errorPinSupervisor) {
-                errorPinSupervisor.textContent = '⚠️ Error al verificar PIN. Verifique su conexión.'
+                errorPinSupervisor.textContent = 'Error al verificar PIN. Verifique su conexión.'
                 errorPinSupervisor.classList.remove('hidden')
             }
         } finally {
@@ -1295,6 +1039,11 @@ if (btnCancelarPin) {
 if (btnAplicarDescuentoCart) {
     btnAplicarDescuentoCart.addEventListener('click', solicitarDescuentoGlobal)
 }
+
+document.getElementById('btn-logout')?.addEventListener('click', async () => {
+    await window.AuthGuard.cerrarSesion(supabase)
+    window.location.href = 'index.html'
+})
 
 // Inicializar la aplicación POS
 validarSesion()

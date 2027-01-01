@@ -45,8 +45,15 @@ function calcularMontoReal() {
     return { totalReal, breakdown }
 }
 
-document.querySelectorAll('.input-billete').forEach(input => {
+const camposConteo = [...document.querySelectorAll('.input-billete')]
+camposConteo.forEach((input, i) => {
     input.addEventListener('input', calcularMontoReal)
+    // Enter pasa al siguiente campo: enviar el cierre a medio conteo no se puede deshacer.
+    input.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return
+        e.preventDefault()
+        ;(camposConteo[i + 1] || document.getElementById('btn-enviar-cierre')).focus()
+    })
 })
 
 // 3. Procesar Envió de Cierre de Caja
@@ -59,7 +66,7 @@ if (formCierreCiego) {
         const textoOrig = btnEnviar ? btnEnviar.innerHTML : 'ENVIAR CIERRE'
         if (btnEnviar) {
             btnEnviar.disabled = true
-            btnEnviar.innerHTML = '<span>⏳ Registrando...</span>'
+            btnEnviar.innerHTML = 'Registrando…'
         }
 
         try {
@@ -93,7 +100,7 @@ if (formCierreCiego) {
 
         } catch (err) {
             console.error("Excepción en cierre de caja:", err)
-            alert("⚠️ Error al registrar el cierre: " + (err.message || err))
+            alert("Error al registrar el cierre: " + (err.message || err))
         } finally {
             if (btnEnviar) {
                 btnEnviar.disabled = false
