@@ -39,6 +39,10 @@
                     <button type="button" id="btn-tab-proveedores" class="tab" role="tab" aria-selected="false" aria-controls="view-proveedores">Proveedores</button>
                 </div>
                 <section id="view-compras" class="tbl-wrap" role="tabpanel" aria-labelledby="btn-tab-compras">
+                    <div class="toolbar border-b border-line px-4 py-3">
+                        <select id="filtro-compras-proveedor" class="input !w-auto max-w-full sm:max-w-80" aria-label="Filtrar compras por proveedor"><option value="">Todos los proveedores</option></select>
+                        <span id="total-compras-count" class="panel-note ml-auto" aria-live="polite"></span>
+                    </div>
                     <table class="tbl tbl-stack">
                         <thead><tr><th>Fecha</th><th>Proveedor</th><th>Comprobante</th><th>Estado</th><th class="num">Total</th><th><span class="sr-only">Acciones</span></th></tr></thead>
                         <tbody id="tabla-compras"></tbody>
@@ -110,12 +114,13 @@
                         <input type="text" id="compra-no-comprobante" required autocomplete="off" class="input" placeholder="Ej. FAC-987654">
                     </div>
                 </div>
-                <form id="form-item-compra" class="grid grid-cols-2 items-end gap-3 border-t border-line pt-4 lg:grid-cols-[minmax(0,2.4fr)_1fr_1.15fr_.9fr_1fr_auto]">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+                    <h3 class="font-semibold">Productos de la compra</h3>
+                    <button type="button" id="btn-nuevo-producto-compra" class="btn btn-secondary btn-sm"><i data-icono="mas"></i>Crear producto nuevo</button>
+                </div>
+                <form id="form-item-compra" class="grid grid-cols-2 items-end gap-3 lg:grid-cols-[minmax(0,2.4fr)_1fr_1.15fr_.9fr_1fr_auto]">
                     <div class="col-span-2 lg:col-span-1">
-                        <div class="mb-1 flex items-center justify-between gap-2">
-                            <label class="label !mb-0" for="item-producto-id">Producto</label>
-                            <button type="button" id="btn-nuevo-producto-compra" class="text-sm font-medium text-brand-ink hover:underline">Nuevo producto</button>
-                        </div>
+                        <label class="label" for="item-producto-id">Producto</label>
                         <select id="item-producto-id" class="input"><option value="">Selecciona el producto...</option></select>
                     </div>
                     <div>
