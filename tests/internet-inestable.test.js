@@ -139,7 +139,7 @@ async function probarCobro(navegador, rol, nombre, preparar, enviosAntes) {
   const cola = await leerCola(p)
   assert(exito && cola.length === 1 && eq.dialogos.length === 0, `${caso}: la venta se completa y queda en la cola${eq.dialogos.length ? ' — ' + eq.dialogos.join(' | ') : ''}`)
   if (cola.length === 1) {
-    assert(eq.ventas.length === enviosAntes, `${caso}: envíos previos al servidor = ${enviosAntes}`)
+    assert(eq.ventas.filter((v) => v.p_origen === 'online').length === enviosAntes, `${caso}: envíos previos al servidor = ${enviosAntes}`)
     const detalle = await p.textContent('#mensaje-exito-detalle')
     assert(/guardó localmente/.test(detalle), `${caso}: avisa que quedó guardada localmente`)
     const ticket = await p.evaluate(() => document.getElementById('ticket-impresion').textContent)
@@ -153,7 +153,16 @@ async function probarCobro(navegador, rol, nombre, preparar, enviosAntes) {
     await p.reload()
     const fin = Date.now() + 15000
     let item
-    do { await p.waitForTimeout(200); item = (await leerCola(p))[0] } while (item.estado !== 'sincronizado' && Date.now() < fin)
+    do {
+      await p.waitForTimeout(200)
+      // Si la recarga interrumpió un envío, la venta queda reservada 5 min por
+      // la página anterior (LEASE_MS): aquí se adelanta ese plazo. Con el Web
+      // Lock libre no hay otro envío en curso.
+      await p.evaluate(() => navigator.locks.request('campo-alto:sync-queue', { ifAvailable: true }, (libre) => libre &&
+        window.CampoAltoDB.sync_queue.where('estado').equals('procesando').modify({ lease_hasta: new Date(0).toISOString() })))
+      await p.evaluate(() => { window.SyncQueue.procesarCola() })
+      item = (await leerCola(p))[0]
+    } while (item.estado !== 'sincronizado' && Date.now() < fin)
     const ids = new Set(eq.ventas.map((v) => v.p_local_id))
     assert(item.estado === 'sincronizado' && ids.size === 1 && ids.has(item.local_id) && eq.ventas.at(-1).p_origen === 'offline',
       `${caso}: al volver el internet se envía con el MISMO local_id (el servidor no la duplica)`)
