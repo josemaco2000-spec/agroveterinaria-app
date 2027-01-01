@@ -115,5 +115,43 @@ function obtenerDeviceId() {
   return deviceIdPromesa;
 }
 
+// ¿Hay servidor? navigator.onLine solo dice si hay una red conectada: con
+// Wi-Fi pero sin internet sigue en true, y las peticiones fallan tras varios
+// reintentos o no responden nunca. Por eso nada que el cajero esté esperando
+// depende de la red sin un tiempo límite.
+const LIMITE_RESPUESTA_MS = 4000;
+
+// Rechaza si `promesa` no termina a tiempo. No cancela la petición: puede
+// llegar al servidor igual, así que solo sirve para lecturas o escrituras
+// que se puedan repetir sin duplicar.
+function conLimite(promesa, ms = LIMITE_RESPUESTA_MS) {
+  let reloj;
+  const limite = new Promise((_, rechazar) => {
+    reloj = setTimeout(() => rechazar(new Error('El servidor no respondió a tiempo.')), ms);
+  });
+  return Promise.race([promesa, limite]).finally(() => clearTimeout(reloj));
+}
+
+// Un error con `code` lo mandó el servidor (rechazo real); sin `code`, la
+// petición no llegó o se perdió la respuesta.
+function esFalloDeRed(error) {
+  return !!error && !error.code;
+}
+
+async function hayServidor(supabase) {
+  let responde = false;
+  if (navigator.onLine) {
+    try {
+      const { error } = await conLimite(supabase.from('ubicaciones').select('id').limit(1));
+      responde = !esFalloDeRed(error);
+    } catch (e) {
+      responde = false;
+    }
+  }
+  window.Conexion.servidorResponde = responde;
+  return responde;
+}
+
+window.Conexion = { conLimite, esFalloDeRed, hayServidor, servidorResponde: navigator.onLine };
 window.CampoAltoDB = db;
 window.CampoAltoDevice = { obtenerDeviceId };

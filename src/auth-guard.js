@@ -38,9 +38,16 @@ function borrarSesionLocal() {
 // Devuelve { user_id, email, rol, nombre_completo } o null si no hay
 // ninguna sesión (ni de Supabase ni local) vigente.
 async function obtenerSesionActiva(supabase) {
+  const local = leerSesionLocal();
+  // Sin red no hay nada que confirmar: vale la sesión que ya verificó la clave.
+  if (!navigator.onLine && local?.rol) return local;
+
   let session = null;
   try {
-    const { data } = await supabase.auth.getSession();
+    // Con el token vencido (dura ~1 h) getSession intenta renovarlo por red
+    // durante ~26 s. Si no hay sesión local que usar se espera un poco más,
+    // para no mandar al login a alguien que solo tiene internet lento.
+    const { data } = await window.Conexion.conLimite(supabase.auth.getSession(), local ? 3000 : 10000);
     session = data?.session || null;
   } catch (e) {
     session = null;
@@ -48,14 +55,16 @@ async function obtenerSesionActiva(supabase) {
 
   if (session) {
     let perfil = null;
+    const perfilGuardado = await window.AuthLocal.obtenerPerfilLocal(session.user.id)
+      || (local?.user_id === session.user.id && local.rol ? local : null);
 
     if (navigator.onLine) {
       try {
-        const { data, error } = await supabase
+        const { data, error } = await window.Conexion.conLimite(supabase
           .from('perfiles')
           .select('rol, nombre_completo')
           .eq('id', session.user.id)
-          .single();
+          .single(), perfilGuardado ? 3000 : 10000);
         if (!error) perfil = data;
       } catch (e) {
         // navigator.onLine dijo que sí pero la conexión falló de todos modos
@@ -69,7 +78,7 @@ async function obtenerSesionActiva(supabase) {
         rol: perfil.rol,
       });
     } else {
-      perfil = await window.AuthLocal.obtenerPerfilLocal(session.user.id);
+      perfil = perfilGuardado;
     }
 
     const datos = {
@@ -85,7 +94,7 @@ async function obtenerSesionActiva(supabase) {
   // No hay sesión viva de Supabase (típicamente: sin red para refrescar el
   // token). Aceptar una sesión local vigente, creada por un login previo
   // (online u offline) que sí verificó la contraseña.
-  return leerSesionLocal();
+  return local;
 }
 
 // options.rolPermitido: exige exactamente ese rol (deniega todo lo demás,

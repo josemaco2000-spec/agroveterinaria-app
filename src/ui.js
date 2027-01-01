@@ -20,6 +20,28 @@
   sinBarra.addEventListener('change', () => aplicarTema(document.documentElement.classList.contains('dark')));
   aplicarTema(localStorage.getItem('theme') === 'dark');
 
+  // Menú lateral contraído: se recuerda en cada equipo.
+  document.documentElement.classList.toggle('rail-mini', localStorage.getItem('menu') === 'contraido');
+
+  function pintarBotonMenu() {
+    const boton = document.getElementById('menu-toggle');
+    if (!boton) return;
+    const mini = document.documentElement.classList.contains('rail-mini');
+    const texto = mini ? 'Fijar menú' : 'Contraer menú';
+    boton.innerHTML = `${icono('panel')}<span>${texto}</span>`;
+    boton.title = texto;
+  }
+
+  function alternarMenu() {
+    const mini = document.documentElement.classList.toggle('rail-mini');
+    localStorage.setItem('menu', mini ? 'contraido' : 'fijo');
+    // Al contraerlo el ratón sigue encima: no volver a abrirlo hasta que salga.
+    const rail = document.getElementById('main-sidebar');
+    rail.classList.toggle('is-quieto', mini);
+    rail.addEventListener('mouseleave', () => rail.classList.remove('is-quieto'), { once: true });
+    pintarBotonMenu();
+  }
+
   function alternarTema() {
     const oscuro = !document.documentElement.classList.contains('dark');
     localStorage.setItem('theme', oscuro ? 'dark' : 'light');
@@ -29,6 +51,7 @@
 
   // Trazos de 24x24, mismo grosor (.icon en input.css).
   const TRAZOS = {
+    panel: '<path d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9 4v16"/>',
     inicio: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
     resumen: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
     caja: '<path d="M3 9h18l-1.5 11h-15zM8 9l3-6M16 9l-3-6M10 13v3M14 13v3"/>',
@@ -118,6 +141,7 @@
           ${SECCIONES.map(([titulo, paginas]) => `<div class="rail-group"><p class="rail-title">${titulo}</p>${paginas.map(enlace('rail-link', actual)).join('')}</div>`).join('')}
         </nav>
         <div class="rail-foot">
+          <button type="button" id="menu-toggle" class="rail-link max-lg:hidden"></button>
           ${BOTON_TEMA.replace('CLASE', 'rail-link')}
           <button type="button" id="btn-logout" class="rail-link">${icono('salir')}<span>Cerrar sesión</span></button>
         </div>
@@ -143,6 +167,8 @@
 
   function alMontar() {
     pintarBotonTema();
+    pintarBotonMenu();
+    document.getElementById('menu-toggle')?.addEventListener('click', alternarMenu);
     document.getElementById('theme-toggle')?.addEventListener('click', alternarTema);
   }
 

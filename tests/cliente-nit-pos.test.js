@@ -20,6 +20,7 @@ function assert(ok, mensaje) {
 // Tablas en memoria (localStorage no: cada página empieza de cero).
 const SUPABASE_FALSO = `
 window.__log = []
+window.__sesion = true
 window.__errorInsert = null
 const prod = { id: 'p1', nombre: 'Concentrado', unidad_base: 'unidad', stock_base: 1000, categoria: 'Alimentos' }
 window.__tablas = {

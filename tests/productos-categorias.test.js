@@ -20,8 +20,15 @@ const SUPABASE_FALSO = `
 window.__llamadas = []
 window.__fallarRpc = false
 const TABLAS = {
-  productos: [{ id: 'p1', nombre: 'Zinc', unidad_base: 'ml', stock_base: 1, categoria: 'Semillas', presentaciones: [{ id: 'x' }], productos_costos: [] }],
-  proveedores: [{ id: 'prov1', nombre: 'Proveedor Uno' }],
+  productos: [{ id: 'p1', nombre: 'Zinc', unidad_base: 'ml', stock_base: 1, categoria: 'Semillas', presentaciones: [{ id: 'x' }], productos_costos: [] },
+    { id: 'p2', nombre: 'Avena', unidad_base: 'libra', stock_base: 50, categoria: 'Semillas', presentaciones: [{ id: 'y' }], productos_costos: [] }],
+  proveedores: [{ id: 'prov1', nombre: 'Proveedor Uno' }, { id: 'prov2', nombre: 'Proveedor Dos' }],
+  compras: [
+    { id: 'c1', proveedor_id: 'prov1', proveedores: { nombre: 'Proveedor Uno' }, total: 10, created_at: '2026-01-01T12:00:00Z', anulada_en: null,
+      detalle_compras: [{ producto_id: 'p1', cantidad: 1 }, { producto_id: 'p2', cantidad: 0 }] },
+    { id: 'c2', proveedor_id: 'prov2', proveedores: { nombre: 'Proveedor Dos' }, total: 0, created_at: '2026-01-02T12:00:00Z', anulada_en: '2026-01-03T12:00:00Z',
+      detalle_compras: [{ producto_id: 'p2', cantidad: 3 }] },
+  ],
 }
 window.supabase = { createClient: () => ({
   from: (t) => {
@@ -100,6 +107,35 @@ async function probarInventario(navegador, base) {
   await p.context().close()
 }
 
+async function probarProveedores(navegador, base) {
+  console.log('\n==> Filtros por proveedor')
+  const p = await abrir(navegador, base, 'inventario.html')
+  const nombres = () => p.locator('#tabla-productos .main').allTextContents().then((t) => t.filter((x) => /Zinc|Avena/.test(x)).join())
+  await p.locator('#filtro-proveedor option[value=prov1]').waitFor({ state: 'attached' })
+  assert(await p.locator('#filtro-proveedor option').count() === 3, 'Solo ofrece proveedores con compras vigentes')
+  await p.selectOption('#filtro-proveedor', 'prov1')
+  assert(await nombres() === 'Zinc' && await p.textContent('#total-productos-count') === '1 de 2 productos', 'Muestra solo lo comprado a ese proveedor')
+  await p.selectOption('#filtro-proveedor', 'ninguno')
+  assert(await nombres() === 'Avena', 'Un renglón retirado o una compra anulada no cuentan')
+  await p.click('#btn-limpiar-filtros')
+  assert(await p.inputValue('#filtro-proveedor') === '' && await p.textContent('#total-productos-count') === '2 productos', 'Limpiar filtros también lo quita')
+  assert(p.errores.length === 0, 'Sin errores de JavaScript ' + p.errores.join(' | '))
+  await p.context().close()
+
+  const c = await abrir(navegador, base, 'compras.html')
+  await c.locator('#filtro-compras-proveedor option[value=prov2]').waitFor({ state: 'attached' })
+  await c.selectOption('#filtro-compras-proveedor', 'prov2')
+  assert(await c.locator('#tabla-compras tr').count() === 1 && /Proveedor Dos/.test(await c.textContent('#tabla-compras')), 'Las compras se filtran por proveedor')
+  await c.click('#btn-nuevo-compra')
+  await c.selectOption('#item-producto-id', 'p2')
+  await c.selectOption('#compra-proveedor-id', 'prov1')
+  assert(await c.locator('#item-producto-id optgroup').first().locator('option').allTextContents().then((t) => t.join()) === 'Zinc (ml)'
+    && await c.locator('#item-producto-id option[value=p2]').count() === 1, 'La compra pone primero los productos del proveedor y conserva los demás')
+  assert(await c.inputValue('#item-producto-id') === 'p2', 'Cambiar de proveedor no borra el producto elegido')
+  assert(c.errores.length === 0, 'Sin errores de JavaScript ' + c.errores.join(' | '))
+  await c.context().close()
+}
+
 async function probarCompras(navegador, base) {
   console.log('\n==> Compras: nuevo producto dentro de la compra')
   const p = await abrir(navegador, base, 'compras.html', 'light')
@@ -163,7 +199,7 @@ async function probarCompras(navegador, base) {
   const base = `http://127.0.0.1:${servidor.address().port}`
   const navegador = await chromium.launch()
   try {
-    await Promise.all([probarInventario(navegador, base), probarCompras(navegador, base)])
+    await Promise.all([probarInventario(navegador, base), probarCompras(navegador, base), probarProveedores(navegador, base)])
   } finally {
     await navegador.close()
     servidor.close()

@@ -7,6 +7,8 @@ const supabase = createClient(supabaseUrl, supabaseKey)
 // Estado Global
 let listProveedores = []
 let listProductos = []
+let listCompras = []
+let proveedoresDe = new Map() // producto_id -> proveedores que lo han surtido
 let itemsCargadosCompra = []
 
 // 1. Guard de Autenticación (Solo Admin)
@@ -26,7 +28,8 @@ async function validarAcceso() {
     await Promise.all([
         cargarProveedores(),
         cargarProductos(),
-        cargarCompras()
+        cargarCompras(),
+        cargarProveedoresPorProducto()
     ])
 }
 
@@ -108,14 +111,28 @@ async function cargarProductos() {
 
 function renderOpcionesProductos() {
     const selectProd = document.getElementById('item-producto-id')
-    selectProd.innerHTML = '<option value="">Selecciona el producto...</option>'
-    listProductos.forEach(p => {
-        const opt = document.createElement('option')
-        opt.value = p.id
-        opt.textContent = `${p.nombre} (${p.unidad_base})`
-        selectProd.appendChild(opt)
-    })
+    const elegido = selectProd.value
+    const proveedorId = document.getElementById('compra-proveedor-id').value
+    const opciones = (lista) => lista.map(p => `<option value="${UI.esc(p.id)}">${UI.esc(`${p.nombre} (${p.unidad_base})`)}</option>`).join('')
+
+    // Primero lo que ya se le ha comprado al proveedor elegido; el resto sigue disponible.
+    const suyos = proveedorId ? listProductos.filter(p => proveedoresDe.get(p.id)?.has(proveedorId)) : []
+    selectProd.innerHTML = '<option value="">Selecciona el producto...</option>' + (suyos.length
+        ? `<optgroup label="Comprados a este proveedor">${opciones(suyos)}</optgroup><optgroup label="Otros productos">${opciones(listProductos.filter(p => !suyos.includes(p)))}</optgroup>`
+        : opciones(listProductos))
+    selectProd.value = listProductos.some(p => p.id === elegido) ? elegido : ''
 }
+
+// Si falla, la lista de productos solo queda sin agrupar.
+async function cargarProveedoresPorProducto() {
+    try {
+        proveedoresDe = await window.ProductoComun.proveedoresPorProducto(supabase)
+        renderOpcionesProductos()
+    } catch (err) {
+        console.warn('Productos sin agrupar por proveedor:', err)
+    }
+}
+document.getElementById('compra-proveedor-id').addEventListener('change', renderOpcionesProductos)
 
 // 4. Cargar Historial de Compras
 async function cargarCompras() {
@@ -135,49 +152,66 @@ async function cargarCompras() {
 
         if (error) throw error
 
-        tbody.innerHTML = ''
-
-        if (!compras || compras.length === 0) {
-            tbody.innerHTML = UI.filaVacia(6, 'Sin compras registradas', 'Al registrar una compra, sus productos entran al inventario.', 'compra')
-            return
-        }
-
-        let comprasHtml = ''
-        compras.forEach(c => {
-            const fechaStr = new Date(c.created_at).toLocaleString('es-GT', { dateStyle: 'medium', timeStyle: 'short' })
-
-            comprasHtml += `
-                <tr class="${c.anulada_en ? 'is-void' : ''}">
-                    <td class="whitespace-nowrap">${fechaStr}</td>
-                    <td class="main">${UI.esc(c.proveedores?.nombre || 'Proveedor dado de baja')}</td>
-                    <td>${UI.esc(c.no_comprobante || 'S/N')}</td>
-                    <td>${c.anulada_en ? '<span class="badge badge-danger">Anulada</span>' : '<span class="badge badge-ok">Recibida</span>'}</td>
-                    <td class="num main">${UI.dinero(c.total)}</td>
-                    <td class="acts">
-                        <button type="button" class="btn-ver-detalle btn btn-ghost btn-sm" data-id="${c.id}">Detalle</button>
-                        ${c.anulada_en ? '' : `<button type="button" class="btn-editar-compra btn btn-secondary btn-sm" data-id="${c.id}">Editar</button>`}
-                    </td>
-                </tr>
-            `
-        })
-        tbody.innerHTML = comprasHtml
-
-        tbody.querySelectorAll('.btn-editar-compra').forEach(btn => {
-            btn.addEventListener('click', () => editarCompra(compras.find(c => c.id === btn.getAttribute('data-id'))))
-        })
-
-        // Event listener delegado
-        tbody.querySelectorAll('.btn-ver-detalle').forEach(btn => {
-            btn.addEventListener('click', () => {
-                abrirDetalleCompra(btn.getAttribute('data-id'))
-            })
-        })
-
+        listCompras = compras || []
+        const filtro = document.getElementById('filtro-compras-proveedor')
+        const elegido = filtro.value
+        const nombres = new Map(listCompras.filter(c => c.proveedor_id).map(c => [c.proveedor_id, c.proveedores?.nombre || 'Proveedor dado de baja']))
+        filtro.innerHTML = '<option value="">Todos los proveedores</option>' + [...nombres]
+            .sort((a, b) => a[1].localeCompare(b[1], 'es'))
+            .map(([id, nombre]) => `<option value="${UI.esc(id)}">${UI.esc(nombre)}</option>`).join('')
+        filtro.value = nombres.has(elegido) ? elegido : ''
+        pintarCompras()
     } catch (err) {
         console.error("Error al cargar historial:", err)
+        document.getElementById('total-compras-count').textContent = ''
         tbody.innerHTML = UI.filaError(6, UI.esc(err.message))
     }
 }
+
+function pintarCompras() {
+    const tbody = document.getElementById('tabla-compras')
+    const proveedorId = document.getElementById('filtro-compras-proveedor').value
+    const compras = proveedorId ? listCompras.filter(c => c.proveedor_id === proveedorId) : listCompras
+    const total = `${listCompras.length} compra${listCompras.length === 1 ? '' : 's'}`
+    document.getElementById('total-compras-count').textContent = proveedorId ? `${compras.length} de ${total}` : total
+
+    if (compras.length === 0) {
+        tbody.innerHTML = UI.filaVacia(6, 'Sin compras registradas', 'Al registrar una compra, sus productos entran al inventario.', 'compra')
+        return
+    }
+
+    let comprasHtml = ''
+    compras.forEach(c => {
+        const fechaStr = new Date(c.created_at).toLocaleString('es-GT', { dateStyle: 'medium', timeStyle: 'short' })
+
+        comprasHtml += `
+            <tr class="${c.anulada_en ? 'is-void' : ''}">
+                <td class="whitespace-nowrap">${fechaStr}</td>
+                <td class="main">${UI.esc(c.proveedores?.nombre || 'Proveedor dado de baja')}</td>
+                <td>${UI.esc(c.no_comprobante || 'S/N')}</td>
+                <td>${c.anulada_en ? '<span class="badge badge-danger">Anulada</span>' : '<span class="badge badge-ok">Recibida</span>'}</td>
+                <td class="num main">${UI.dinero(c.total)}</td>
+                <td class="acts">
+                    <button type="button" class="btn-ver-detalle btn btn-ghost btn-sm" data-id="${c.id}">Detalle</button>
+                    ${c.anulada_en ? '' : `<button type="button" class="btn-editar-compra btn btn-secondary btn-sm" data-id="${c.id}">Editar</button>`}
+                </td>
+            </tr>
+        `
+    })
+    tbody.innerHTML = comprasHtml
+
+    tbody.querySelectorAll('.btn-editar-compra').forEach(btn => {
+        btn.addEventListener('click', () => editarCompra(compras.find(c => c.id === btn.getAttribute('data-id'))))
+    })
+
+    // Event listener delegado
+    tbody.querySelectorAll('.btn-ver-detalle').forEach(btn => {
+        btn.addEventListener('click', () => {
+            abrirDetalleCompra(btn.getAttribute('data-id'))
+        })
+    })
+}
+document.getElementById('filtro-compras-proveedor').addEventListener('change', pintarCompras)
 
 // 5. Detalles de una Compra Específica (Modal Ver Renglones)
 async function abrirDetalleCompra(compraId) {
@@ -439,6 +473,7 @@ document.getElementById('btn-nuevo-compra')?.addEventListener('click', () => {
     renderTablaItemsCompra()
     document.getElementById('compra-no-comprobante').value = ''
     document.getElementById('compra-proveedor-id').value = ''
+    renderOpcionesProductos()
     modalCompra.classList.remove('hidden')
 })
 // Con productos ya agregados, salir pide confirmación: se perdería lo escrito.
@@ -720,7 +755,7 @@ document.getElementById('btn-guardar-compra')?.addEventListener('click', async (
         itemsCargadosCompra = []
         renderTablaItemsCompra()
 
-        await cargarCompras()
+        await Promise.all([cargarCompras(), cargarProveedoresPorProducto()])
 
     } catch (err) {
         console.error("Error al registrar compra:", err)

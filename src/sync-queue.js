@@ -55,6 +55,11 @@ const DEPENDENCIA_ROTA = [ESTADOS.FALLIDO, ESTADOS.BLOQUEADO]
 // local_id en el servidor, así que un reenvío tardío no duplica.
 const LEASE_MS = 5 * 60 * 1000
 const MAX_ERRORES_GUARDADOS = 10
+// Una petición que nunca responde dejaría la cola detenida. Solo para lo que
+// es idempotente por local_id: reenviar un cierre de caja lo duplicaría.
+const LIMITE_ENVIO_MS = 60 * 1000
+const TIPOS_IDEMPOTENTES = ['venta', 'ajuste_inventario']
+const INTERVALO_REINTENTO_MS = 60 * 1000
 const NOMBRE_LOCK = 'campo-alto:sync-queue'
 // Identifica a ESTA pestaña como dueña de un lease.
 const EJECUTOR_ID = crypto.randomUUID()
@@ -484,7 +489,10 @@ async function procesarColaConCandado() {
 
       let resultado
       try {
-        resultado = await sincronizar(item, usuarioId)
+        const envio = sincronizar(item, usuarioId)
+        resultado = await (TIPOS_IDEMPOTENTES.includes(item.tipo)
+          ? window.Conexion.conLimite(envio, LIMITE_ENVIO_MS)
+          : envio)
       } catch (e) {
         // Excepción del cliente (p.ej. fetch abortado): se trata como red.
         resultado = { error: { message: e?.message || String(e) } }
@@ -561,6 +569,9 @@ function contarPendientes() {
 }
 
 window.addEventListener('online', () => { procesarCola() })
+// Con Wi-Fi sin internet el evento 'online' no avisa cuando el internet vuelve.
+// Sin nada pendiente no hace ninguna petición.
+setInterval(() => { procesarCola() }, INTERVALO_REINTENTO_MS)
 if (navigator.onLine) {
   setTimeout(() => procesarCola(), 1500)
 }

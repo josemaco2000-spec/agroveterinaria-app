@@ -262,7 +262,7 @@ async function cargarInventario() {
     try {
         await asegurarPresentacionesDefecto()
 
-        const [{ data: stockUbicaciones }, { data: todos, error }, { data: lotes }] = await Promise.all([
+        const [{ data: stockUbicaciones }, { data: todos, error }, { data: lotes }, proveedoresDe] = await Promise.all([
             supabase.from('v_stock_productos_ubicacion').select('*'),
             supabase
                 .from('productos')
@@ -278,6 +278,11 @@ async function cargarInventario() {
                 .select('producto_id, fecha_vencimiento, stock_actual')
                 .gt('stock_actual', 0)
                 .order('fecha_vencimiento', { ascending: true }),
+            // Si falla, el filtro por proveedor queda deshabilitado y lo demás sigue.
+            window.ProductoComun.proveedoresPorProducto(supabase).catch(err => {
+                console.warn('Sin filtro por proveedor:', err)
+                return null
+            }),
         ])
 
         if (error) throw error
@@ -313,6 +318,7 @@ async function cargarInventario() {
                 presentacion: principal?.nombre_presentacion || '',
                 otras: Math.max(0, presentaciones.length - 1),
                 margen: precio > 0 && costo > 0 ? (precio - costoPresentacion) / precio * 100 : null,
+                proveedores: proveedoresDe?.get(prod.id) || new Map(),
                 nombre: (prod.nombre || '').toLowerCase(),
                 buscable: normalizar(`${prod.nombre} ${prod.codigo_barras || ''}`),
             }
@@ -324,12 +330,28 @@ async function cargarInventario() {
         selectCategoria.innerHTML = '<option value="">Todas las categorías</option>' + categorias.map(c => `<option>${UI.esc(c)}</option>`).join('')
         selectCategoria.value = categorias.includes(elegida) ? elegida : ''
 
+        pintarFiltroProveedor(proveedoresDe !== null)
+
         pintarInventario()
     } catch (err) {
         console.error("Error cargando inventario:", err)
         countBadge.textContent = 'Error al cargar'
         tbody.innerHTML = UI.filaError(9, err.message || String(err))
     }
+}
+
+const SIN_PROVEEDOR = 'ninguno'
+
+function pintarFiltroProveedor(disponible) {
+    const select = document.getElementById('filtro-proveedor')
+    const elegido = select.value
+    const nombres = new Map(filasInventario.flatMap(f => [...f.proveedores]))
+    const opciones = [...nombres].sort((a, b) => a[1].localeCompare(b[1], 'es'))
+    select.innerHTML = '<option value="">Todos los proveedores</option>'
+        + opciones.map(([id, nombre]) => `<option value="${UI.esc(id)}">${UI.esc(nombre)}</option>`).join('')
+        + `<option value="${SIN_PROVEEDOR}">Sin compras registradas</option>`
+    select.disabled = !disponible
+    select.value = disponible && (elegido === SIN_PROVEEDOR || nombres.has(elegido)) ? elegido : ''
 }
 
 function normalizar(texto) {
@@ -348,11 +370,13 @@ function pintarInventario() {
     const texto = normalizar(document.getElementById('filtro-texto').value.trim())
     const categoria = document.getElementById('filtro-categoria').value
     const estado = document.getElementById('filtro-estado').value
-    const filtrando = Boolean(texto || categoria || estado)
+    const proveedor = document.getElementById('filtro-proveedor').value
+    const filtrando = Boolean(texto || categoria || proveedor || estado)
 
     const filas = filasInventario.filter(f =>
         (!texto || f.buscable.includes(texto))
         && (!categoria || (f.prod.categoria || 'General') === categoria)
+        && (!proveedor || (proveedor === SIN_PROVEEDOR ? f.proveedores.size === 0 : f.proveedores.has(proveedor)))
         && (!estado || ESTADOS[estado](f)))
 
     if (orden.campo) {
@@ -447,9 +471,10 @@ document.getElementById('tabla-productos').addEventListener('click', (e) => {
 const alFiltrar = () => { pagina = 0; pintarInventario() }
 document.getElementById('filtro-texto').addEventListener('input', alFiltrar)
 document.getElementById('filtro-categoria').addEventListener('change', alFiltrar)
+document.getElementById('filtro-proveedor').addEventListener('change', alFiltrar)
 document.getElementById('filtro-estado').addEventListener('change', alFiltrar)
 document.getElementById('btn-limpiar-filtros').addEventListener('click', () => {
-    ['filtro-texto', 'filtro-categoria', 'filtro-estado'].forEach(id => { document.getElementById(id).value = '' })
+    ['filtro-texto', 'filtro-categoria', 'filtro-proveedor', 'filtro-estado'].forEach(id => { document.getElementById(id).value = '' })
     alFiltrar()
     document.getElementById('filtro-texto').focus()
 })

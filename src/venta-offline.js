@@ -147,6 +147,9 @@ async function planificarLotes(lineas, ubicacionId) {
 // carrito: los ítems tal como los manejan pos.js/cajero-pos.js
 // ({ presentacionId, productoId, nombreProducto, nombrePresentacion,
 //    factorConversion, unidadBase, precioVenta, cantidad, descuentoPorcentaje }).
+// Cuánto espera el cajero la confirmación del servidor antes de guardar la venta aquí.
+const LIMITE_COBRO_MS = 12000
+
 // cliente: el que devuelve ClientePOS.resolver() (null = Consumidor Final).
 async function construirVenta({ carrito, clienteId, cliente = null, fincaId, tipoPago, ubicacionId = UBICACION_AREA_VENTA_POS }) {
   const localId = crypto.randomUUID()
@@ -255,7 +258,22 @@ async function encolarVenta(venta) {
 // stock se validan en el momento). Manda el local_id para que un
 // reintento no duplique la venta. Si el servidor todavía no tiene la
 // migración 35 (o 28), cae a la firma anterior.
+// Si la red falla o no responde devuelve { sinRed: true }: quien cobra debe
+// encolar ESTA venta. Aunque el servidor sí la haya registrado, el mismo
+// local_id evita que se duplique.
 async function registrarVentaEnLinea(venta, usuarioId) {
+  let resultado
+  try {
+    resultado = await window.Conexion.conLimite(enviarVentaEnLinea(venta, usuarioId), LIMITE_COBRO_MS)
+  } catch (error) {
+    resultado = { data: null, error }
+  }
+  const sinRed = window.Conexion.esFalloDeRed(resultado.error)
+  if (sinRed) window.Conexion.servidorResponde = false
+  return { ...resultado, sinRed }
+}
+
+async function enviarVentaEnLinea(venta, usuarioId) {
   const p = venta.payload
   const { error } = await window.SyncQueue.registrarClienteNuevo(p)
   if (error) return { data: null, error }

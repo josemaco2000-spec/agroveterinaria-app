@@ -12,6 +12,8 @@
 // cambio que un delta mal calculado podría pasar por alto, y no requiere
 // tocar el esquema de Supabase.
 const UBICACION_AREA_VENTA = '22222222-2222-2222-2222-222222222222';
+// El POS ya muestra lo guardado mientras tanto: puede esperar a una red lenta.
+const LIMITE_CATALOGO_MS = 20000;
 
 async function sincronizarCatalogo(supabase) {
   if (!navigator.onLine) {
@@ -19,7 +21,7 @@ async function sincronizarCatalogo(supabase) {
   }
 
   try {
-    const [presentacionesRes, stockRes, clientesRes, lotesRes] = await Promise.all([
+    const [presentacionesRes, stockRes, clientesRes, lotesRes] = await window.Conexion.conLimite(Promise.all([
       supabase.from('presentaciones').select(`
         id, producto_id, nombre_presentacion, factor_conversion, precio_venta,
         usable_en_compra, usable_en_venta,
@@ -31,7 +33,7 @@ async function sincronizarCatalogo(supabase) {
       supabase.from('v_stock_lotes_ubicacion')
         .select('lote_id, numero_lote, fecha_vencimiento, producto_id, ubicacion_id, stock_actual')
         .gt('stock_actual', 0),
-    ]);
+    ]), LIMITE_CATALOGO_MS);
 
     if (presentacionesRes.error) throw presentacionesRes.error;
     if (stockRes.error) throw stockRes.error;
@@ -64,8 +66,10 @@ async function sincronizarCatalogo(supabase) {
       await db.meta_sync.put({ clave: 'catalogo', sincronizado_en: new Date().toISOString() });
     });
 
+    window.Conexion.servidorResponde = true;
     return { ok: true };
   } catch (err) {
+    if (window.Conexion.esFalloDeRed(err)) window.Conexion.servidorResponde = false;
     console.error('Error sincronizando catálogo:', err);
     return { ok: false, motivo: 'error', error: err };
   }

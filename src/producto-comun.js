@@ -155,4 +155,30 @@ async function subirImagenProducto(supabase, file) {
   return data?.publicUrl || null;
 }
 
-window.ProductoComun = { crearSelectorCategoria, subirImagenProducto };
+// Qué proveedores han surtido cada producto. El producto no guarda su proveedor:
+// se deduce de las compras vigentes (sin anuladas ni renglones retirados).
+// Solo lee. Devuelve Map(producto_id -> Map(proveedor_id -> nombre)).
+async function proveedoresPorProducto(supabase) {
+  const mapa = new Map();
+  const TANDA = 1000; // tope de filas por consulta de Supabase
+  for (let desde = 0; ; desde += TANDA) {
+    const { data, error } = await supabase
+      .from('compras')
+      .select('*, proveedores (nombre), detalle_compras (producto_id, cantidad)')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(desde, desde + TANDA - 1);
+    if (error) throw error;
+    (data || []).forEach((compra) => {
+      if (!compra.proveedor_id || compra.anulada_en) return;
+      (compra.detalle_compras || []).forEach((renglon) => {
+        if (!(Number(renglon.cantidad) > 0)) return;
+        if (!mapa.has(renglon.producto_id)) mapa.set(renglon.producto_id, new Map());
+        mapa.get(renglon.producto_id).set(compra.proveedor_id, compra.proveedores?.nombre || 'Proveedor sin nombre');
+      });
+    });
+    if (!data || data.length < TANDA) return mapa;
+  }
+}
+
+window.ProductoComun = { crearSelectorCategoria, subirImagenProducto, proveedoresPorProducto };

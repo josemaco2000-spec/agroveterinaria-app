@@ -89,11 +89,11 @@
   /* ---------- Estructura ---------- */
   .app { @apply min-h-screen; }
   .rail { @apply fixed inset-y-0 left-0 z-40 flex w-56 flex-col bg-rail text-rail-ink transition-transform duration-200; }
-  .rail-brand { @apply flex h-14 flex-none items-center gap-2.5 px-4 text-white; }
+  .rail-brand { @apply flex h-14 flex-none items-center gap-2.5 whitespace-nowrap px-[.8125rem] text-white; }
   .rail-nav { @apply flex-1 overflow-y-auto px-2 py-2; }
   .rail-group { @apply mt-4 first:mt-0; }
-  .rail-title { @apply px-2.5 pb-1 text-xs text-rail-ink; }
-  .rail-link { @apply flex h-9 w-full items-center gap-2.5 rounded px-2.5 text-left font-medium transition-colors hover:bg-rail-active hover:text-white; }
+  .rail-title { @apply whitespace-nowrap px-2.5 pb-1 text-xs text-rail-ink; }
+  .rail-link { @apply flex h-9 w-full items-center gap-2.5 whitespace-nowrap rounded px-2.5 text-left font-medium transition-colors hover:bg-rail-active hover:text-white; }
   .rail-link[aria-current='page'] { @apply bg-rail-active text-white; }
   .rail :focus-visible { outline-color: #fff; outline-offset: -2px; }
   .rail-foot { @apply flex-none border-t border-white/10 px-2 py-2; }
@@ -110,6 +110,17 @@
     .rail-open .rail-veil { display: block; }
   }
 
+  /* Menú contraído: solo íconos. Con el ratón encima o con el teclado se
+     despliega sobre el contenido, sin moverlo. */
+  @media (min-width: 1024px) {
+    .rail-mini .content { padding-left: 3.5rem; }
+    .rail-mini .rail { width: 3.5rem; overflow: hidden; transition: width .18s ease-out; }
+    .rail-mini .rail-nav { overflow-x: hidden; scrollbar-width: none; }
+    .rail-mini .rail :is(.rail-brand, .rail-link) > span, .rail-mini .rail-title { opacity: 0; transition: opacity .12s ease-out; }
+    .rail-mini .rail:is(:hover:not(.is-quieto), :has(:focus-visible)) { @apply w-56 shadow-modal; transition-delay: .12s; }
+    .rail-mini .rail:is(:hover:not(.is-quieto), :has(:focus-visible)) :is(.rail-brand > span, .rail-link > span, .rail-title) { opacity: 1; transition-delay: .12s; }
+  }
+
   /* Barra superior del cajero */
   .topbar { @apply sticky top-0 z-20 flex h-14 items-center gap-3 bg-rail px-3 text-rail-ink sm:px-5; }
   .topbar-link { @apply flex h-9 items-center gap-2 whitespace-nowrap rounded px-3 font-medium transition-colors hover:bg-rail-active hover:text-white; }
@@ -122,7 +133,8 @@
     :root { --ventana-der: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
     body::before { content: ''; position: fixed; left: env(titlebar-area-x, 0); top: 0; width: env(titlebar-area-width, 100%); height: env(titlebar-area-height, 0); pointer-events: none; -webkit-app-region: drag; app-region: drag; }
     .page-head, .topbar { padding-right: calc(var(--ventana-der) + 1rem); -webkit-app-region: drag; app-region: drag; }
-    .rail-brand, .topbar { padding-left: calc(env(titlebar-area-x, 0px) + 1rem); }
+    .rail-brand { padding-left: calc(env(titlebar-area-x, 0px) + .8125rem); }
+    .topbar { padding-left: calc(env(titlebar-area-x, 0px) + 1rem); }
     .rail-brand { -webkit-app-region: drag; app-region: drag; }
     .page-head :is(a, button, input, select, label), .topbar :is(a, button), .rail-nav, .rail-foot, .rail-veil, .modal, .suggest { -webkit-app-region: no-drag; app-region: no-drag; }
   }

@@ -221,9 +221,9 @@ function crearSelectorCliente({ inputNit, inputNombre, estadoEl, supabase, alCam
   }
 
   // Agrega el NIT a un cliente registrado que no tenía.
-  async function completarNit(cliente, nit) {
+  async function completarNit(cliente, nit, hayRed) {
     // Un cliente que aún no sube al servidor se completa por la cola, como sin internet.
-    const enLinea = navigator.onLine && !cliente.pendiente_sync;
+    const enLinea = hayRed && !cliente.pendiente_sync;
     const duenio = enLinea ? await buscarNitEnServidor(nit) : null;
     if (duenio && duenio.id !== cliente.id) {
       elegir(duenio);
@@ -257,21 +257,22 @@ function crearSelectorCliente({ inputNit, inputNombre, estadoEl, supabase, alCam
 
   // Al cobrar: cliente de la venta (null = CF), registrándolo si es nuevo.
   // Lanza un Error con un mensaje para el cajero si falta o sobra algo.
-  async function resolver({ credito = false } = {}) {
+  // enLinea: si el servidor responde (Conexion.hayServidor), no solo si hay Wi-Fi.
+  async function resolver({ credito = false, enLinea = navigator.onLine } = {}) {
     const r = interpretar();
     if (r.error) throw new Error(r.error);
     if (r.cliente) {
       elegir(r.cliente);
       return r.cliente;
     }
-    if (r.completar) return completarNit(r.completar, r.nit);
+    if (r.completar) return completarNit(r.completar, r.nit, enLinea);
     if (!r.nuevo) return null;
     if (credito) throw new Error('Un cliente nuevo todavía no tiene límite de crédito. Regístralo en Clientes con su límite, o cobra de otra forma.');
 
     // El id nace aquí: sin internet la venta ya puede referirse a él y
     // sync-queue.js registra al cliente antes que la venta.
     let cliente = { id: crypto.randomUUID(), ...r.nuevo, limite_credito: 0, saldo_actual: 0 };
-    if (navigator.onLine) {
+    if (enLinea) {
       const existente = normalizarNit(cliente.nit) && await buscarNitEnServidor(cliente.nit);
       if (existente) {
         elegir(existente);
