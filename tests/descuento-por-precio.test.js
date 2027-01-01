@@ -44,11 +44,10 @@ async function probar(navegador, base, pagina, rol) {
   p.setDefaultTimeout(10000)
   const errores = []
   const dialogos = []
-  let respuesta = null
   p.on('pageerror', (e) => errores.push(e.message))
   p.on('dialog', (d) => {
     dialogos.push({ tipo: d.type(), texto: d.message(), defecto: d.defaultValue() })
-    return d.type() === 'prompt' ? d.accept(respuesta) : d.accept()
+    return d.accept()
   })
   await p.goto(`${base}/sembrar`)
   await p.waitForFunction(() => window.CampoAltoDB)
@@ -65,7 +64,18 @@ async function probar(navegador, base, pagina, rol) {
 
   const pinVisible = () => p.locator('#modal-pin-supervisor').isVisible()
   const total = () => p.locator('#total-carrito').innerText()
-  const rebajar = async (texto) => { respuesta = texto; await p.click('.btn-descuento-item') }
+  const ventana = p.locator('#modal-precio-rebajado')
+  // Escribe el precio y continúa; si lo rechaza devuelve el motivo y cierra.
+  const escribir = async (boton, texto) => {
+    await p.click(boton)
+    const pedido = { texto: await ventana.innerText(), defecto: await p.inputValue('#precio-rebajado') }
+    await p.fill('#precio-rebajado', texto)
+    await p.keyboard.press('Enter')
+    const error = await ventana.isVisible() ? await p.locator('#precio-rebajado-error').innerText() : ''
+    if (error) await p.keyboard.press('Escape')
+    return { ...pedido, error }
+  }
+  const rebajar = (texto) => escribir('.btn-descuento-item', texto)
   const autorizar = async () => {
     await p.fill('#input-pin-supervisor', '1234')
     await p.click('#btn-autorizar-pin')
@@ -103,14 +113,18 @@ async function probar(navegador, base, pagina, rol) {
   })
   ok(inexactos === 0, 'El porcentaje calculado siempre regresa al precio exacto (10,005 casos)')
 
+  await p.click('#btn-aplicar-descuento-cart')
+  ok(/Agrega productos/.test(await p.locator('.toast').innerText()) && await ventana.count() === 0, 'Descuento sin productos: explica qué falta')
+
   await p.click('.btn-agregar-carrito')
   await p.locator('#modal-pres-pos-lista button').filter({ hasText: 'Bolsa' }).click()
   await p.fill('.input-cantidad-item', '4')
   await p.keyboard.press('Tab')
 
-  for (const malo of ['80', 'abc', '']) await rebajar(malo)
-  ok(dialogos.filter((d) => d.tipo === 'alert').length === 3 && !await pinVisible() && await total() === 'Q300.00', 'Rechaza un precio mayor al normal, texto o vacío')
-  ok(/Precio normal.*Q75\.00/.test(dialogos[0].texto) && dialogos[0].defecto === '75.00', 'Pide el precio en quetzales y muestra el normal')
+  const malos = []
+  for (const malo of ['80', 'abc', '']) malos.push(await rebajar(malo))
+  ok(malos.every((m) => /precio válido.*Q75\.00/.test(m.error)) && dialogos.length === 0 && !await pinVisible() && await total() === 'Q300.00', 'Rechaza un precio mayor al normal, texto o vacío')
+  ok(/Precio normal.*Q75\.00/.test(malos[0].texto) && malos[0].defecto === '75.00', 'Pide el precio en quetzales y muestra el normal')
 
   await rebajar('67.75')
   const descripcion = await p.locator('#desc-accion-pin').innerText()
@@ -121,11 +135,9 @@ async function probar(navegador, base, pagina, rol) {
   ok(await total() === 'Q271.00' && /Q67\.75 c\/u \(-9\.67%\)/.test(await p.locator('#lista-carrito').innerText()), '4 x Q67.75 = Q271.00 y el carrito muestra precio y %')
   if (CAPTURAS) await p.screenshot({ path: path.join(CAPTURAS, 'desc-' + pagina + '.png') })
 
-  respuesta = '301'
-  await p.click('#btn-aplicar-descuento-cart')
-  ok(!await pinVisible() && /Q300\.00/.test(dialogos.at(-1).texto), 'Descuento al total: rechaza más que el total normal')
-  respuesta = '250.01'
-  await p.click('#btn-aplicar-descuento-cart')
+  const excedido = await escribir('#btn-aplicar-descuento-cart', '301')
+  ok(!await pinVisible() && /Q300\.00/.test(excedido.error), 'Descuento al total: rechaza más que el total normal')
+  await escribir('#btn-aplicar-descuento-cart', '250.01')
   ok(/Q250\.01/.test(await p.locator('#desc-accion-pin').innerText()), 'Descuento al total: el supervisor ve el total final')
   await autorizar()
   ok(await total() === 'Q250.01', 'Descuento al total: el carrito queda en Q250.01 exactos')

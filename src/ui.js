@@ -9,8 +9,15 @@
   // Claro si el usuario no ha elegido.
   function aplicarTema(oscuro) {
     document.documentElement.classList.toggle('dark', oscuro);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', oscuro ? '#0c1b12' : '#0f2d1d');
+    // Con la barra de título oculta, los botones de la ventana toman el color
+    // del encabezado que tienen al lado; si no, el de la navegación.
+    const [claro, noche] = !sinBarra.matches || /cajero-/.test(location.pathname) ? ['#0f2d1d', '#0c1b12']
+      : /(^\/|index\.html)$/.test(location.pathname) ? ['#f4f6f2', '#111512']
+      : ['#ffffff', '#191e1a'];
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', oscuro ? noche : claro);
   }
+  const sinBarra = window.matchMedia('(display-mode: window-controls-overlay)');
+  sinBarra.addEventListener('change', () => aplicarTema(document.documentElement.classList.contains('dark')));
   aplicarTema(localStorage.getItem('theme') === 'dark');
 
   function alternarTema() {

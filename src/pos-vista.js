@@ -131,6 +131,56 @@ function elegirPresentacion(prod, presentaciones, alElegir) {
   modal.classList.remove('hidden')
 }
 
+// Pide el precio rebajado. Devuelve una promesa con el monto, o null si se
+// cancela. Es ventana propia y no prompt(): el navegador puede bloquear las
+// nativas sin avisar y el botón parecía no hacer nada.
+function pedirPrecio({ titulo, detalle, etiqueta, normal, actual, queEs }) {
+  return new Promise((responder) => {
+    const el = document.createElement('div')
+    el.id = 'modal-precio-rebajado'
+    el.className = 'modal'
+    el.innerHTML = `
+      <form class="modal-box max-w-md" role="dialog" aria-modal="true" aria-labelledby="precio-rebajado-titulo" novalidate>
+        <div class="modal-head">
+          <div><h2 id="precio-rebajado-titulo" class="modal-title">${esc(titulo)}</h2><p class="text-ink-2">${esc(detalle)}</p></div>
+          <button type="button" data-cerrar class="btn btn-ghost btn-icon btn-sm -mr-2" aria-label="Cerrar">${icono('cerrar')}</button>
+        </div>
+        <div class="modal-body">
+          <label class="label" for="precio-rebajado">${esc(etiqueta)}</label>
+          <div class="money"><input type="text" inputmode="decimal" autocomplete="off" id="precio-rebajado" class="input input-lg" aria-describedby="precio-rebajado-error"></div>
+          <p id="precio-rebajado-error" class="!mt-1.5 text-sm font-medium text-danger" role="alert"></p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" data-cerrar class="btn btn-secondary">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Continuar</button>
+        </div>
+      </form>`
+    const input = el.querySelector('input')
+    const antes = document.activeElement
+    const fin = (valor) => {
+      document.removeEventListener('keydown', escape, true)
+      el.remove()
+      antes?.focus?.()
+      responder(valor)
+    }
+    const escape = (e) => { if (e.key === 'Escape') { e.stopPropagation(); fin(null) } }
+    document.addEventListener('keydown', escape, true)
+    el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('[data-cerrar]')) fin(null) })
+    el.addEventListener('submit', (e) => {
+      e.preventDefault()
+      const monto = window.VentaOffline.leerPrecio(input.value)
+      if (monto !== null && monto <= normal) return fin(monto)
+      document.getElementById('precio-rebajado-error').textContent = `Ingrese un ${queEs} válido en quetzales, entre Q0.00 y Q${normal.toFixed(2)}.`
+      input.setAttribute('aria-invalid', 'true')
+      input.select()
+    })
+    document.body.append(el)
+    input.value = actual.toFixed(2)
+    input.focus()
+    input.select()
+  })
+}
+
 // Enter en el buscador (lo envía el lector de código de barras): si queda un
 // solo producto lo agrega y limpia la búsqueda.
 function alPresionarEnter(input, filtrar) {
@@ -146,5 +196,5 @@ function alPresionarEnter(input, filtrar) {
   })
 }
 
-window.PosVista = { ficha, mensajeCatalogo, CATALOGO_CARGANDO, VENTA_VACIA, renglon, total, botonCobrar, marcarPago, elegirPresentacion, alPresionarEnter }
+window.PosVista = { ficha, mensajeCatalogo, CATALOGO_CARGANDO, VENTA_VACIA, renglon, total, botonCobrar, marcarPago, elegirPresentacion, pedirPrecio, alPresionarEnter }
 })()

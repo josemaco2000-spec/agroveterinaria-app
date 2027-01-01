@@ -830,23 +830,21 @@ function solicitarEliminacionItem(presentacionId) {
     )
 }
 
-function solicitarDescuentoItem(presentacionId) {
+async function solicitarDescuentoItem(presentacionId) {
     const item = carrito.find(i => i.presentacionId === presentacionId)
     if (!item) return
 
-    const { precioEfectivo, leerPrecio, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
+    const { precioEfectivo, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
     const precioNormal = Number(item.precioVenta) || 0
-    const texto = prompt(
-        `Precio normal de "${item.nombreProducto}" (${item.nombrePresentacion}): Q${precioNormal.toFixed(2)}\n\n¿A qué precio se le dará al cliente, por unidad? (Q)`,
-        precioEfectivo(item).toFixed(2)
-    )
-    if (texto === null) return
-
-    const precioNuevo = leerPrecio(texto)
-    if (precioNuevo === null || precioNuevo > precioNormal) {
-        alert(`Ingrese un precio válido en quetzales, entre Q0.00 y Q${precioNormal.toFixed(2)}.`)
-        return
-    }
+    const precioNuevo = await window.PosVista.pedirPrecio({
+        titulo: 'Cambiar precio',
+        detalle: `Precio normal de "${item.nombreProducto}" (${item.nombrePresentacion}): Q${precioNormal.toFixed(2)}`,
+        etiqueta: 'Precio por unidad para el cliente',
+        normal: precioNormal,
+        actual: precioEfectivo(item),
+        queEs: 'precio'
+    })
+    if (precioNuevo === null) return
 
     const pct = porcentajeParaPrecio(precioNormal, precioNuevo)
     abrirModalPinSupervisor(
@@ -857,22 +855,23 @@ function solicitarDescuentoItem(presentacionId) {
     )
 }
 
-function solicitarDescuentoGlobal() {
-    if (carrito.length === 0) return
-
-    const { totalCarrito, totalNormal, leerPrecio, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
-    const normal = totalNormal(carrito)
-    const texto = prompt(
-        `Total normal del carrito: Q${normal.toFixed(2)}\n\n¿En cuánto se le dejará todo al cliente? (Total final en Q)`,
-        totalCarrito(carrito).toFixed(2)
-    )
-    if (texto === null) return
-
-    const totalNuevo = leerPrecio(texto)
-    if (totalNuevo === null || totalNuevo > normal) {
-        alert(`Ingrese un total válido en quetzales, entre Q0.00 y Q${normal.toFixed(2)}.`)
+async function solicitarDescuentoGlobal() {
+    if (carrito.length === 0) {
+        mostrarToast('Agrega productos a la venta antes de aplicar un descuento.', 'error')
         return
     }
+
+    const { totalCarrito, totalNormal, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
+    const normal = totalNormal(carrito)
+    const totalNuevo = await window.PosVista.pedirPrecio({
+        titulo: 'Descuento a toda la venta',
+        detalle: `Total normal del carrito: Q${normal.toFixed(2)}`,
+        etiqueta: 'Total final para el cliente',
+        normal,
+        actual: totalCarrito(carrito),
+        queEs: 'total'
+    })
+    if (totalNuevo === null) return
 
     abrirModalPinSupervisor(
         'discount_global',

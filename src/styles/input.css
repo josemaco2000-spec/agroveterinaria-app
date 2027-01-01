@@ -116,6 +116,17 @@
   .topbar-link[aria-current='page'] { @apply bg-rail-active text-white; }
   .topbar :focus-visible { outline-color: #fff; }
 
+  /* App instalada sin barra de título: el encabezado ocupa su lugar, deja
+     libre el espacio de los botones de la ventana y sirve para moverla. */
+  @media (display-mode: window-controls-overlay) {
+    :root { --ventana-der: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
+    body::before { content: ''; position: fixed; left: env(titlebar-area-x, 0); top: 0; width: env(titlebar-area-width, 100%); height: env(titlebar-area-height, 0); pointer-events: none; -webkit-app-region: drag; app-region: drag; }
+    .page-head, .topbar { padding-right: calc(var(--ventana-der) + 1rem); -webkit-app-region: drag; app-region: drag; }
+    .rail-brand, .topbar { padding-left: calc(env(titlebar-area-x, 0px) + 1rem); }
+    .rail-brand { -webkit-app-region: drag; app-region: drag; }
+    .page-head :is(a, button, input, select, label), .topbar :is(a, button), .rail-nav, .rail-foot, .rail-veil, .modal, .suggest { -webkit-app-region: no-drag; app-region: no-drag; }
+  }
+
   /* ---------- Superficies ---------- */
   .panel { @apply rounded-lg border border-line bg-surface; }
   .panel-head { @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-2.5; }
