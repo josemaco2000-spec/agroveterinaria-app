@@ -298,9 +298,14 @@ function abrirModalPresentacionesPOS(prod, presentaciones) {
 
 // Buscador en Tiempo Real (agrupa por producto — filtra en nivel de presentación)
 const inputBusqueda = document.getElementById('input-busqueda')
+// Espera una pausa al escribir antes de redibujar: recrear todas las
+// tarjetas en cada tecla bloqueaba la página con catálogos grandes.
+const ESPERA_BUSQUEDA_MS = 150
+let temporizadorBusqueda = null
+
 if (inputBusqueda) {
-    inputBusqueda.addEventListener('input', (e) => {
-        const query = e.target.value.toLowerCase().trim()
+    const filtrarCatalogo = () => {
+        const query = inputBusqueda.value.toLowerCase().trim()
         const filtrados = catalogo.filter(p => {
             const nombreProd = (p.productos?.nombre || '').toLowerCase()
             const nombrePres = (p.nombre_presentacion || '').toLowerCase()
@@ -308,6 +313,11 @@ if (inputBusqueda) {
             return nombreProd.includes(query) || nombrePres.includes(query) || codigo.includes(query)
         })
         renderCatalogo(filtrados)
+    }
+
+    inputBusqueda.addEventListener('input', () => {
+        clearTimeout(temporizadorBusqueda)
+        temporizadorBusqueda = setTimeout(filtrarCatalogo, ESPERA_BUSQUEDA_MS)
     })
 }
 

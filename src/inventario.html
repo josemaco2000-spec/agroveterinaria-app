@@ -519,17 +519,11 @@
                             placeholder="Opcional">
                     </div>
 
-                    <div>
-                        <label class="block font-bold text-slate-300 mb-1">Categoría</label>
-                        <select id="prod-categoria"
-                            class="w-full bg-forest-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-emerald-500">
-                            <option value="Vacunas">Vacunas</option>
-                            <option value="Medicamentos">Medicamentos</option>
-                            <option value="Concentrados">Concentrados</option>
-                            <option value="Herramientas">Herramientas</option>
-                            <option value="Alimentos">Alimentos</option>
-                            <option value="Accesorios">Accesorios</option>
-                        </select>
+                    <div class="relative">
+                        <label for="prod-categoria" class="block font-bold text-slate-300 mb-1">Categoría</label>
+                        <input type="text" id="prod-categoria" required maxlength="40" autocomplete="off"
+                            class="w-full bg-forest-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-emerald-500"
+                            placeholder="Elige o escribe una nueva">
                     </div>
 
                     <div>
@@ -910,6 +904,7 @@
     <script src="./auth-local.js"></script>
     <script src="./auth-guard.js"></script>
     <script src="./sync-queue.js"></script>
+    <script src="./producto-comun.js"></script>
     <script type="module" src="inventario.js"></script>
 </body>
 

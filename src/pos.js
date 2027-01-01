@@ -407,8 +407,18 @@ function abrirModalPresentacionesPOS(prod, presentaciones) {
 
 // 3. Filtro de Búsqueda en tiempo real (opera sobre grupos de productos)
 const inputBusqueda = document.getElementById('input-busqueda')
-inputBusqueda?.addEventListener('input', (e) => {
-    const query = e.target.value.toLowerCase().trim()
+// Espera una pausa al escribir antes de redibujar: recrear todas las
+// tarjetas en cada tecla bloqueaba la página con catálogos grandes.
+const ESPERA_BUSQUEDA_MS = 150
+let temporizadorBusqueda = null
+
+inputBusqueda?.addEventListener('input', () => {
+    clearTimeout(temporizadorBusqueda)
+    temporizadorBusqueda = setTimeout(filtrarCatalogo, ESPERA_BUSQUEDA_MS)
+})
+
+function filtrarCatalogo() {
+    const query = inputBusqueda.value.toLowerCase().trim()
     if (!query) {
         renderCatalogo(catalogo)
         return
@@ -425,7 +435,7 @@ inputBusqueda?.addEventListener('input', (e) => {
     })
 
     renderCatalogo(filtrados)
-})
+}
 
 // 4. Gestión del Carrito
 function agregarAlCarrito(presItem) {

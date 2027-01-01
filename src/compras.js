@@ -99,17 +99,21 @@ async function cargarProductos() {
         if (error) throw error
 
         listProductos = productos || []
-        selectProd.innerHTML = '<option value="">Selecciona el producto...</option>'
-
-        listProductos.forEach(p => {
-            const opt = document.createElement('option')
-            opt.value = p.id
-            opt.textContent = `${p.nombre} (${p.unidad_base})`
-            selectProd.appendChild(opt)
-        })
+        renderOpcionesProductos()
     } catch (err) {
         console.error("Error cargando productos:", err)
     }
+}
+
+function renderOpcionesProductos() {
+    const selectProd = document.getElementById('item-producto-id')
+    selectProd.innerHTML = '<option value="">Selecciona el producto...</option>'
+    listProductos.forEach(p => {
+        const opt = document.createElement('option')
+        opt.value = p.id
+        opt.textContent = `${p.nombre} (${p.unidad_base})`
+        selectProd.appendChild(opt)
+    })
 }
 
 // 4. Cargar Historial de Compras
@@ -363,9 +367,89 @@ document.getElementById('btn-cerrar-modal-detalle-x')?.addEventListener('click',
 // Escuchar tecla Escape
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+        // Cerrar solo el de arriba: no perder la compra que está en curso.
+        if (!modalProductoCompra.classList.contains('hidden')) {
+            cerrarModalProductoCompra()
+            return
+        }
         modalProv.classList.add('hidden')
         modalCompra.classList.add('hidden')
         modalDetalle.classList.add('hidden')
+    }
+})
+
+// 7B. Nuevo producto sin salir de la compra
+const modalProductoCompra = document.getElementById('modal-producto-compra')
+const formProductoCompra = document.getElementById('form-producto-compra')
+const selectorCategoriaCompra = window.ProductoComun.crearSelectorCategoria(document.getElementById('nuevo-prod-categoria'), supabase)
+
+function cerrarModalProductoCompra() {
+    modalProductoCompra.classList.add('hidden')
+    modalProductoCompra.classList.remove('flex')
+    document.getElementById('btn-nuevo-producto-compra').focus()
+}
+
+document.getElementById('btn-nuevo-producto-compra')?.addEventListener('click', () => {
+    formProductoCompra.reset()
+    selectorCategoriaCompra.recargar()
+    modalProductoCompra.classList.remove('hidden')
+    modalProductoCompra.classList.add('flex')
+    document.getElementById('nuevo-prod-nombre').focus()
+})
+document.getElementById('btn-cerrar-producto-compra')?.addEventListener('click', cerrarModalProductoCompra)
+document.getElementById('btn-cerrar-producto-compra-x')?.addEventListener('click', cerrarModalProductoCompra)
+
+formProductoCompra?.addEventListener('submit', async (e) => {
+    e.preventDefault()
+
+    const btn = document.getElementById('btn-guardar-producto-compra')
+    const textoOrig = btn.textContent
+    btn.textContent = 'Guardando...'
+    btn.disabled = true
+
+    const nombre = document.getElementById('nuevo-prod-nombre').value.trim()
+    const unidad = document.getElementById('nuevo-prod-unidad').value
+    const costo = parseFloat(document.getElementById('nuevo-prod-costo').value) || 0
+
+    try {
+        const { data: { session } } = await supabase.auth.getSession()
+        const file = document.getElementById('nuevo-prod-imagen').files?.[0]
+        const imagenUrl = file ? await window.ProductoComun.subirImagenProducto(supabase, file) : null
+
+        // Stock 0 y sin lote a propósito: registrar_entrada_compra suma la
+        // existencia y crea el lote; ponerlos aquí los contaría dos veces.
+        const { data: productoId, error } = await supabase.rpc('crear_producto_completo', {
+            p_nombre: nombre,
+            p_unidad_base: unidad,
+            p_usuario_id: session?.user?.id || null,
+            p_codigo_barras: document.getElementById('nuevo-prod-codigo').value.trim() || null,
+            p_categoria: selectorCategoriaCompra.valor(),
+            p_stock_base: 0,
+            p_precio_costo: costo,
+            p_precio_venta: parseFloat(document.getElementById('nuevo-prod-precio').value) || 0,
+            p_imagen_url: imagenUrl,
+            p_es_afecto_iva: document.getElementById('nuevo-prod-afecto-iva').value !== 'false',
+            p_numero_lote: null,
+            p_fecha_vencimiento: null
+        })
+
+        if (error) throw error
+
+        // Dejarlo elegido para seguir con lote, vencimiento y cantidad.
+        listProductos.push({ id: productoId, nombre, unidad_base: unidad })
+        listProductos.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+        renderOpcionesProductos()
+        document.getElementById('item-producto-id').value = productoId
+        document.getElementById('item-costo').value = costo
+        cerrarModalProductoCompra()
+        document.getElementById('item-numero-lote').focus()
+
+    } catch (err) {
+        console.error("Error al registrar producto:", err)
+        alert("Error al registrar producto: " + (err.message || err))
+    } finally {
+        btn.textContent = textoOrig
+        btn.disabled = false
     }
 })
 

@@ -164,6 +164,11 @@
         .dark .theme-toggle-circle {
             transform: translateX(1.125rem) !important;
         }
+
+        /* Fondo sólido: se abre encima del modal de compra y el efecto
+           cristal dejaba ver el formulario de atrás. */
+        #modal-producto-compra > .glass-panel { background: #f8fafc; }
+        .dark #modal-producto-compra > .glass-panel { background: #0f172a; }
     </style>
 </head>
 <body class="bg-forest-950 text-slate-100 font-sans min-h-screen flex overflow-x-hidden antialiased bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-forest-900/30 via-forest-950 to-[#010403] selection:bg-emerald-500 selection:text-white">
@@ -489,7 +494,10 @@
                 <h4 class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">📥 AGREGAR PRODUCTO A LA COMPRA</h4>
                 <form id="form-item-compra" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end text-xs">
                     <div class="lg:col-span-2">
-                        <label for="item-producto-id" class="block font-bold text-slate-300 mb-1">Producto</label>
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <label for="item-producto-id" class="block font-bold text-slate-300">Producto</label>
+                            <button type="button" id="btn-nuevo-producto-compra" class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold transition">+ Nuevo producto</button>
+                        </div>
                         <select id="item-producto-id" class="w-full bg-forest-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-emerald-500">
                             <option value="">Selecciona el producto...</option>
                         </select>
@@ -560,6 +568,70 @@
         </div>
     </div>
 
+    <!-- MODAL 2B: NUEVO PRODUCTO DESDE UNA COMPRA (encima del modal de compra) -->
+    <div id="modal-producto-compra" class="hidden fixed inset-0 z-[60] bg-black/70 items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" aria-labelledby="titulo-producto-compra" class="glass-panel rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl border border-emerald-500/30 animate-pop-in max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 id="titulo-producto-compra" class="text-base font-bold text-white">📦 Nuevo Producto</h3>
+                <button type="button" id="btn-cerrar-producto-compra-x" aria-label="Cerrar" class="text-slate-400 hover:text-white font-bold text-lg">&times;</button>
+            </div>
+
+            <p class="text-xs text-slate-300">El producto se guarda con existencia 0. La cantidad, el lote y el vencimiento se ingresan en la compra.</p>
+
+            <form id="form-producto-compra" class="space-y-4 text-xs">
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="col-span-2">
+                        <label for="nuevo-prod-nombre" class="block font-bold text-slate-300 mb-1">Nombre del Producto</label>
+                        <input type="text" id="nuevo-prod-nombre" required class="w-full bg-forest-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-emerald-500" placeholder="Ej. Multivitamínico Agrovet 500ml">
+                    </div>
+                    <div class="relative">
+                        <label for="nuevo-prod-categoria" class="block font-bold text-slate-300 mb-1">Categoría</label>
+                        <input type="text" id="nuevo-prod-categoria" required maxlength="40" autocomplete="off"
+                            class="w-full bg-forest-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-emerald-500"
+                            placeholder="Elige o escribe una nueva">
+                    </div>
+                    <div>
+                        <label for="nuevo-prod-unidad" class="block font-bold text-slate-300 mb-1">Unidad Base</label>
+                        <select id="nuevo-prod-unidad" class="w-full bg-forest-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-emerald-500">
+                            <option value="ml">Mililitros (ml)</option>
+                            <option value="dosis">Dosis</option>
+                            <option value="libra">Libras (lb)</option>
+                            <option value="unidad">Unidad / Pieza</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="nuevo-prod-codigo" class="block font-bold text-slate-300 mb-1">Código de Barras</label>
+                        <input type="text" id="nuevo-prod-codigo" class="w-full bg-forest-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-emerald-500" placeholder="Opcional">
+                    </div>
+                    <div>
+                        <label for="nuevo-prod-afecto-iva" class="block font-bold text-slate-300 mb-1">Régimen Fiscal (SAT GT)</label>
+                        <select id="nuevo-prod-afecto-iva" class="w-full bg-forest-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-emerald-500">
+                            <option value="true" selected>Afecto a IVA (12%)</option>
+                            <option value="false">Exento de IVA (Agro/Especial)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="nuevo-prod-costo" class="block font-bold text-slate-300 mb-1">Precio Costo (Q)</label>
+                        <input type="number" id="nuevo-prod-costo" required min="0.01" step="0.01" class="w-full bg-forest-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-emerald-500" placeholder="Ej. 150.00">
+                    </div>
+                    <div>
+                        <label for="nuevo-prod-precio" class="block font-bold text-slate-300 mb-1">Precio Venta (Q)</label>
+                        <input type="number" id="nuevo-prod-precio" required min="0.01" step="0.01" class="w-full bg-forest-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-emerald-500" placeholder="Ej. 187.50">
+                    </div>
+                    <div class="col-span-2">
+                        <label for="nuevo-prod-imagen" class="block font-bold text-slate-300 mb-1">Imagen (opcional)</label>
+                        <input type="file" id="nuevo-prod-imagen" accept="image/*" class="w-full text-slate-300">
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-3 pt-3 border-t border-slate-800">
+                    <button type="button" id="btn-cerrar-producto-compra" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition">Cancelar</button>
+                    <button type="submit" id="btn-guardar-producto-compra" class="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold transition">Guardar Producto</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- MODAL 3: DETALLE DE COMPRA DEL HISTORIAL -->
     <div id="modal-detalle-compra" class="hidden fixed inset-0 z-50 bg-black/70 items-center justify-center p-4">
         <div class="glass-panel rounded-3xl max-w-3xl w-full p-6 space-y-5 shadow-2xl border border-emerald-500/30 animate-pop-in flex flex-col max-h-[85vh]">
@@ -604,6 +676,7 @@
     <script src="./auth-local.js"></script>
     <script src="./auth-guard.js"></script>
     <script src="./sync-queue.js"></script>
+    <script src="./producto-comun.js"></script>
     <script type="module" src="compras.js"></script>
 </body>
 </html>

@@ -11,7 +11,7 @@
     "vendor": "npm run vendor:supabase && npm run vendor:dexie",
     "build:sw": "node scripts/build-sw.js",
     "build": "npm run build:css && npm run build:sw",
-    "test": "node src/test_stock_validation.js && node src/test_traslados_multi_ubicacion.js && node tests/fase0-offline.test.js && node tests/fase1-rpc-ventas.test.js && node tests/fase1-pos-offline.test.js"
+    "test": "node src/test_stock_validation.js && node src/test_traslados_multi_ubicacion.js && node tests/fase0-offline.test.js && node tests/fase1-rpc-ventas.test.js && node tests/fase1-pos-offline.test.js && node tests/seguridad-rpc-inventario.test.js && node tests/integridad-traslado-stock-fantasma.test.js && node tests/productos-categorias.test.js"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",

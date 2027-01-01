@@ -28,6 +28,13 @@
     <!-- Tailwind CSS (compilado localmente con Tailwind CLI para producción) -->
     <link rel="stylesheet" href="./styles/tailwind.css">
     <style>
+        /* No calcular estilo/posición de las tarjetas fuera de pantalla:
+           con catálogos grandes era lo que congelaba el buscador. */
+        #grid-productos > [data-producto-id] {
+            content-visibility: auto;
+            contain-intrinsic-size: auto 190px;
+        }
+
         @media print {
             @page {
                 size: 80mm auto;

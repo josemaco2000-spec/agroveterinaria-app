@@ -81,7 +81,10 @@ fileInput?.addEventListener('change', (e) => {
     }
 })
 
+const selectorCategoria = window.ProductoComun.crearSelectorCategoria(document.getElementById('prod-categoria'), supabase)
+
 function abrirModal() {
+    selectorCategoria.recargar()
     modal.classList.remove('hidden')
     modal.classList.add('flex')
 }
@@ -120,7 +123,7 @@ document.getElementById('form-producto')?.addEventListener('submit', async (e) =
 
     const nombre = document.getElementById('prod-nombre').value.trim()
     const codigo = document.getElementById('prod-codigo').value.trim() || null
-    const categoria = document.getElementById('prod-categoria').value
+    const categoria = selectorCategoria.valor()
     const unidad = document.getElementById('prod-unidad').value
     const stock = parseFloat(document.getElementById('prod-stock').value) || 0
     const costo = parseFloat(document.getElementById('prod-costo').value) || 0
@@ -138,23 +141,7 @@ document.getElementById('form-producto')?.addEventListener('submit', async (e) =
         const file = fileInput?.files?.[0]
         if (file) {
             btnGuardar.textContent = 'Subiendo imagen...'
-            const cleanFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-            const filePath = `prod_${Date.now()}_${cleanFileName}`
-
-            const { data: storageData, error: storageError } = await supabase.storage
-                .from('productos-imagenes')
-                .upload(filePath, file)
-
-            if (storageError) {
-                console.error("Error al subir imagen a Supabase Storage:", storageError)
-                throw new Error(`Error al subir imagen: ${storageError.message || storageError}`)
-            }
-
-            const { data: urlData } = supabase.storage
-                .from('productos-imagenes')
-                .getPublicUrl(filePath)
-
-            imagenUrl = urlData?.publicUrl || null
+            imagenUrl = await window.ProductoComun.subirImagenProducto(supabase, file)
         }
 
         btnGuardar.textContent = 'Guardando producto...'
