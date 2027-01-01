@@ -18,6 +18,10 @@ function actualizarStatusConexionUI() {
     const badge = document.getElementById('status-conexion')
     if (badge) {
         window.UI.pintarConexion(badge)
+        if (navigator.onLine && !window.Conexion.servidorResponde) {
+            badge.className = 'badge badge-warn'
+            badge.textContent = 'Sin internet'
+        }
     }
 
     actualizarBadgeVentasPendientes()
@@ -121,9 +125,29 @@ async function cargarCatalogo() {
 
     if (catalogo.length === 0) grid.innerHTML = PosVista.CATALOGO_CARGANDO
 
+    // Primero lo guardado en este equipo, para vender sin esperar a la red.
+    if (catalogo.length === 0) {
+        catalogo = await window.SyncCatalogo.obtenerCatalogoLocal()
+        if (catalogo.length > 0) mostrarCatalogo()
+    }
+
     await garantizarCatalogoSincronizado()
     catalogo = await window.SyncCatalogo.obtenerCatalogoLocal()
-    renderCatalogo(catalogo)
+    mostrarCatalogo()
+    actualizarStatusConexionUI()
+}
+
+// La venta ya quedó registrada: refrescar la existencia no debe retener al
+// cajero ni mostrarse como un error de la venta.
+function refrescarTrasVenta() {
+    cargarCatalogo().catch((err) => console.error('No se pudo refrescar el catálogo:', err))
+}
+
+// Redibuja respetando lo que se esté buscando.
+function mostrarCatalogo() {
+    const busqueda = document.getElementById('input-busqueda')
+    if (busqueda?.value.trim()) busqueda.dispatchEvent(new Event('input'))
+    else renderCatalogo(catalogo)
 }
 
 // 3. Renderizar Catálogo de Tarjetas Gran Formato
@@ -451,6 +475,10 @@ let listaFincasCliente = []
 
 // 5. Cargar Clientes y Fincas para Autocomplete Datalist
 async function cargarClientesPOS() {
+    if (listaClientesPOS.length === 0) {
+        listaClientesPOS = await window.SyncCatalogo.obtenerClientesLocal()
+        selectorCliente.ponerClientes(listaClientesPOS)
+    }
     await garantizarCatalogoSincronizado()
     listaClientesPOS = await window.SyncCatalogo.obtenerClientesLocal()
 
@@ -544,10 +572,12 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
     try {
         const totalVenta = window.VentaOffline.totalCarrito(carrito)
 
+        const enLinea = await window.Conexion.hayServidor(supabase)
+
         // Cliente escrito en los campos NIT/Nombre (se registra si es nuevo).
         let cliente
         try {
-            cliente = await selectorCliente.resolver({ credito: tipoPagoSeleccionado === 'CREDITO' })
+            cliente = await selectorCliente.resolver({ credito: tipoPagoSeleccionado === 'CREDITO', enLinea })
         } catch (err) {
             alert('' + err.message)
             return
@@ -559,7 +589,7 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
 
         let activeFincaId = fincaSeleccionadaId
 
-        if (activeClienteId && !activeFincaId && inputFincaVal !== '' && navigator.onLine) {
+        if (activeClienteId && !activeFincaId && inputFincaVal !== '' && enLinea) {
             const existFinca = listaFincasCliente.find(f => (f.nombre_finca || '').toLowerCase() === inputFincaVal.toLowerCase())
             if (existFinca) {
                 activeFincaId = existFinca.id
@@ -592,8 +622,38 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
         })
         if (!window.VentaOffline.confirmarAdvertencias(venta)) return
 
-        // FALLBACK MODO OFFLINE
-        if (!navigator.onLine) {
+        // VALIDACIÓN RÁPIDA DE CRÉDITO EN CLIENTE (evita un viaje de red innecesario;
+        // la validación autoritativa de límite de crédito ocurre en el servidor dentro
+        // de la RPC, con bloqueo de fila para evitar sobregiros por ventas concurrentes)
+        if (tipoPagoSeleccionado === 'CREDITO' && !activeClienteId) {
+            alert("No se puede realizar una venta a crédito a Consumidor Final.")
+            btnCompletar.innerHTML = textoOriginal
+            btnCompletar.disabled = false
+            return
+        }
+
+        // Registrar la venta completa (cabecera + detalle + descuento de stock FEFO en el
+        // Área de Venta) en UNA SOLA transacción atómica del lado del servidor. Si cualquier
+        // ítem falla (p.ej. stock insuficiente), la RPC revierte TODO automáticamente — ya no
+        // pueden quedar ventas "fantasma" registradas sin el stock correspondiente descontado.
+        //
+        // Sin sesión de Supabase (se entró sin internet) el servidor la rechazaría:
+        // se guarda en la cola hasta que alguien inicie sesión con internet.
+        let nuevaVentaId = null
+        let enviada = false
+        if (enLinea) {
+            const { data } = await window.Conexion.conLimite(supabase.auth.getSession()).catch(() => ({ data: null }))
+            const usuarioId = data?.session?.user?.id || null
+            if (usuarioId) {
+                enviada = true
+                const resultado = await window.VentaOffline.registrarVentaEnLinea(venta, usuarioId)
+                if (resultado.error && !resultado.sinRed) throw resultado.error
+                nuevaVentaId = resultado.data
+            }
+        }
+
+        // SIN INTERNET (o se cayó al enviar): la venta se guarda en la cola.
+        if (!nuevaVentaId) {
             if (tipoPagoSeleccionado === 'CREDITO' && !activeClienteId) {
                 alert("No se puede realizar una venta a crédito a Consumidor Final.")
                 btnCompletar.innerHTML = textoOriginal
@@ -610,7 +670,9 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
                     const saldoActual = Number(cliLocal.saldo_actual) || 0
                     const limiteCredito = Number(cliLocal.limite_credito) || 0
 
-                    if ((saldoActual + totalVenta) > limiteCredito) {
+                    // Si ya se envió, el servidor pudo haberla registrado: no
+                    // rechazarla aquí o se cobraría otra vez.
+                    if (!enviada && (saldoActual + totalVenta) > limiteCredito) {
                         const disponible = Math.max(0, limiteCredito - saldoActual)
                         alert(`Límite de crédito excedido para "${cliLocal.nombre}". Crédito disponible: Q${disponible.toFixed(2)}.`)
                         btnCompletar.innerHTML = textoOriginal
@@ -636,8 +698,11 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
 
             // Encolar la venta completa (ver sync-queue.js) con el mismo
             // local_id del ticket.
+            const cuandoSube = enLinea && !enviada
+                ? 'Para enviarla, cierra sesión y vuelve a entrar con internet.'
+                : 'Se sincronizará al recuperar internet.'
             await window.VentaOffline.encolarVenta(venta)
-            actualizarBadgeVentasPendientes()
+            actualizarStatusConexionUI()
 
             renderizarTicket(localId, [...carrito], totalVenta)
             vaciarCarrito()
@@ -649,34 +714,13 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
             const modalExito = document.getElementById('modal-exito')
             const detalleExito = document.getElementById('mensaje-exito-detalle')
             if (detalleExito) {
-                detalleExito.textContent = `La venta offline por Q${totalVenta.toFixed(2)} se guardó localmente. Se sincronizará al recuperar internet.`
+                detalleExito.textContent = `La venta offline por Q${totalVenta.toFixed(2)} se guardó localmente. ${cuandoSube}`
             }
             modalExito?.classList.remove('hidden')
             btnCompletar.innerHTML = textoOriginal
             btnCompletar.disabled = true
             return
         }
-
-        // VALIDACIÓN RÁPIDA DE CRÉDITO EN CLIENTE (evita un viaje de red innecesario;
-        // la validación autoritativa de límite de crédito ocurre en el servidor dentro
-        // de la RPC, con bloqueo de fila para evitar sobregiros por ventas concurrentes)
-        if (tipoPagoSeleccionado === 'CREDITO' && !activeClienteId) {
-            alert("No se puede realizar una venta a crédito a Consumidor Final.")
-            btnCompletar.innerHTML = textoOriginal
-            btnCompletar.disabled = false
-            return
-        }
-
-        // Registrar la venta completa (cabecera + detalle + descuento de stock FEFO en el
-        // Área de Venta) en UNA SOLA transacción atómica del lado del servidor. Si cualquier
-        // ítem falla (p.ej. stock insuficiente), la RPC revierte TODO automáticamente — ya no
-        // pueden quedar ventas "fantasma" registradas sin el stock correspondiente descontado.
-        const { data: { session } } = await supabase.auth.getSession()
-        const usuarioId = session?.user?.id || null
-
-        const { data: nuevaVentaId, error: errorVenta } = await window.VentaOffline.registrarVentaEnLinea(venta, usuarioId)
-
-        if (errorVenta) throw errorVenta
 
         // Ticket y Éxito
         renderizarTicket(nuevaVentaId, [...carrito], totalVenta)
@@ -693,7 +737,7 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
         }
         modalExito?.classList.remove('hidden')
 
-        await cargarCatalogo()
+        refrescarTrasVenta()
 
     } catch (err) {
         console.error("Error al procesar la venta:", err)

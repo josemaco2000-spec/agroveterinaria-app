@@ -16,6 +16,10 @@ function actualizarStatusConexionUI() {
     const badge = document.getElementById('status-conexion')
     if (badge) {
         window.UI.pintarConexion(badge)
+        if (navigator.onLine && !window.Conexion.servidorResponde) {
+            badge.className = 'badge badge-warn'
+            badge.textContent = 'Sin internet'
+        }
     }
 
     actualizarBadgeVentasPendientes()
@@ -98,6 +102,10 @@ async function validarSesion() {
 
 // Cargar Lista de Clientes para el POS
 async function cargarClientesPOS() {
+    if (listaClientesPOS.length === 0) {
+        listaClientesPOS = await window.SyncCatalogo.obtenerClientesLocal()
+        selectorCliente.ponerClientes(listaClientesPOS)
+    }
     await garantizarCatalogoSincronizado()
     listaClientesPOS = await window.SyncCatalogo.obtenerClientesLocal()
     selectorCliente.ponerClientes(listaClientesPOS)
@@ -209,9 +217,29 @@ async function cargarCatalogo() {
     const grid = document.getElementById('grid-productos')
     if (catalogo.length === 0) grid.innerHTML = PosVista.CATALOGO_CARGANDO
 
+    // Primero lo guardado en este equipo, para vender sin esperar a la red.
+    if (catalogo.length === 0) {
+        catalogo = await window.SyncCatalogo.obtenerCatalogoLocal()
+        if (catalogo.length > 0) mostrarCatalogo()
+    }
+
     await garantizarCatalogoSincronizado()
     catalogo = await window.SyncCatalogo.obtenerCatalogoLocal()
-    renderCatalogo(catalogo)
+    mostrarCatalogo()
+    actualizarStatusConexionUI()
+}
+
+// La venta ya quedó registrada: refrescar la existencia no debe retener al
+// cajero ni mostrarse como un error de la venta.
+function refrescarTrasVenta() {
+    cargarCatalogo().catch((err) => console.error('No se pudo refrescar el catálogo:', err))
+}
+
+// Redibuja respetando lo que se esté buscando.
+function mostrarCatalogo() {
+    const busqueda = document.getElementById('input-busqueda')
+    if (busqueda?.value.trim()) busqueda.dispatchEvent(new Event('input'))
+    else renderCatalogo(catalogo)
 }
 
 // Renderizar las tarjetas del catálogo
@@ -581,10 +609,12 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
     try {
         const totalVenta = window.VentaOffline.totalCarrito(carrito)
 
+        const enLinea = await window.Conexion.hayServidor(supabase)
+
         // Cliente escrito en los campos NIT/Nombre (se registra si es nuevo).
         let cliente
         try {
-            cliente = await selectorCliente.resolver({ credito: tipoPagoSeleccionado === 'CREDITO' })
+            cliente = await selectorCliente.resolver({ credito: tipoPagoSeleccionado === 'CREDITO', enLinea })
         } catch (err) {
             alert('' + err.message)
             return
@@ -602,8 +632,38 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
         })
         if (!window.VentaOffline.confirmarAdvertencias(venta)) return
 
-        // FALLBACK MODO OFFLINE
-        if (!navigator.onLine) {
+        // VALIDACIÓN RÁPIDA DE CRÉDITO EN CLIENTE (evita un viaje de red innecesario;
+        // la validación autoritativa de límite de crédito ocurre en el servidor dentro
+        // de la RPC, con bloqueo de fila para evitar sobregiros por ventas concurrentes)
+        if (tipoPagoSeleccionado === 'CREDITO' && !clienteSeleccionadoId) {
+            alert("No se puede realizar una venta a crédito a Consumidor Final. Selecciona un cliente registrado.")
+            btnCompletar.innerHTML = textoOriginal
+            btnCompletar.disabled = false
+            return
+        }
+
+        // Registrar la venta completa (cabecera + detalle + descuento de stock FEFO en el
+        // Área de Venta) en UNA SOLA transacción atómica del lado del servidor. Si cualquier
+        // ítem falla (p.ej. stock insuficiente), la RPC revierte TODO automáticamente — ya no
+        // pueden quedar ventas "fantasma" registradas sin el stock correspondiente descontado.
+        //
+        // Sin sesión de Supabase (se entró sin internet) el servidor la rechazaría:
+        // se guarda en la cola hasta que alguien inicie sesión con internet.
+        let nuevaVentaId = null
+        let enviada = false
+        if (enLinea) {
+            const { data } = await window.Conexion.conLimite(supabase.auth.getSession()).catch(() => ({ data: null }))
+            const usuarioId = data?.session?.user?.id || null
+            if (usuarioId) {
+                enviada = true
+                const resultado = await window.VentaOffline.registrarVentaEnLinea(venta, usuarioId)
+                if (resultado.error && !resultado.sinRed) throw resultado.error
+                nuevaVentaId = resultado.data
+            }
+        }
+
+        // SIN INTERNET (o se cayó al enviar): la venta se guarda en la cola.
+        if (!nuevaVentaId) {
             if (tipoPagoSeleccionado === 'CREDITO') {
                 if (!clienteSeleccionadoId) {
                     alert("No se puede realizar una venta a crédito a Consumidor Final. Selecciona un cliente registrado.")
@@ -617,7 +677,9 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
                     const saldoActual = Number(cliLocal.saldo_actual) || 0
                     const limiteCredito = Number(cliLocal.limite_credito) || 0
 
-                    if ((saldoActual + totalVenta) > limiteCredito) {
+                    // Si ya se envió, el servidor pudo haberla registrado: no
+                    // rechazarla aquí o se cobraría otra vez.
+                    if (!enviada && (saldoActual + totalVenta) > limiteCredito) {
                         const disponible = Math.max(0, limiteCredito - saldoActual)
                         const disponibleFmt = disponible.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                         alert(`Límite de crédito excedido para "${cliLocal.nombre}". Crédito disponible: Q${disponibleFmt}.`)
@@ -648,12 +710,15 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
 
             // Encolar la venta completa (ver sync-queue.js) con el mismo
             // local_id del ticket.
+            const cuandoSube = enLinea && !enviada
+                ? 'Para enviarla, cierra sesión y vuelve a entrar con internet.'
+                : 'Se sincronizará al recuperar internet.'
             await window.VentaOffline.encolarVenta(venta)
-            actualizarBadgeVentasPendientes()
+            actualizarStatusConexionUI()
 
             // Generar ticket con marca de agua offline
             const itemsParaTicket = [...carrito]
-            renderizarTicket(localId, itemsParaTicket, totalVenta)
+            renderizarTicket(localId, itemsParaTicket, totalVenta, true)
 
             vaciarCarrito()
             // La siguiente venta no debe heredar el NIT de este cliente.
@@ -663,7 +728,7 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
             const detalleExito = document.getElementById('mensaje-exito-detalle')
             if (detalleExito) {
                 const totalForm = totalVenta.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                detalleExito.textContent = `La venta offline por Q${totalForm} se guardó localmente. Se sincronizará automáticamente al recuperar internet.`
+                detalleExito.textContent = `La venta offline por Q${totalForm} se guardó localmente. ${cuandoSube}`
             }
             modalExito?.classList.remove('hidden')
 
@@ -672,27 +737,6 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
             return
         }
 
-        // VALIDACIÓN RÁPIDA DE CRÉDITO EN CLIENTE (evita un viaje de red innecesario;
-        // la validación autoritativa de límite de crédito ocurre en el servidor dentro
-        // de la RPC, con bloqueo de fila para evitar sobregiros por ventas concurrentes)
-        if (tipoPagoSeleccionado === 'CREDITO' && !clienteSeleccionadoId) {
-            alert("No se puede realizar una venta a crédito a Consumidor Final. Selecciona un cliente registrado.")
-            btnCompletar.innerHTML = textoOriginal
-            btnCompletar.disabled = false
-            return
-        }
-
-        // Registrar la venta completa (cabecera + detalle + descuento de stock FEFO en el
-        // Área de Venta) en UNA SOLA transacción atómica del lado del servidor. Si cualquier
-        // ítem falla (p.ej. stock insuficiente), la RPC revierte TODO automáticamente — ya no
-        // pueden quedar ventas "fantasma" registradas sin el stock correspondiente descontado.
-        const { data: { session } } = await supabase.auth.getSession()
-        const usuarioId = session?.user?.id || null
-
-        const { data: nuevaVentaId, error: errorVenta } = await window.VentaOffline.registrarVentaEnLinea(venta, usuarioId)
-
-        if (errorVenta) throw errorVenta
-
         // Éxito: generar ticket de impresión, limpiar carrito y actualizar vistas
         const itemsParaTicket = [...carrito]
         renderizarTicket(nuevaVentaId, itemsParaTicket, totalVenta)
@@ -700,7 +744,7 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
         vaciarCarrito()
         // La siguiente venta no debe heredar el NIT de este cliente.
         selectorCliente.limpiar()
-        await cargarCatalogo()
+        refrescarTrasVenta()
 
         const modalExito = document.getElementById('modal-exito')
         const detalleExito = document.getElementById('mensaje-exito-detalle')
@@ -720,7 +764,7 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
 })
 
 // 6. Generar HTML para Ticket Térmico de Impresión (80mm / 58mm)
-function renderizarTicket(ventaId, cartItems, totalAmount) {
+function renderizarTicket(ventaId, cartItems, totalAmount, pendiente = false) {
     const ticketContainer = document.getElementById('ticket-impresion')
     if (!ticketContainer) return
 
@@ -737,8 +781,7 @@ function renderizarTicket(ventaId, cartItems, totalAmount) {
     const nombreClienteStr = clienteObj ? clienteObj.nombre : 'Consumidor Final (CF)'
     const nitClienteStr = clienteObj ? (clienteObj.nit || 'CF') : 'CF'
 
-    const esOffline = !navigator.onLine || (ventaId && ventaId.startsWith('local-'))
-    const watermarkHtml = esOffline 
+    const watermarkHtml = pendiente
         ? `<div style="text-align: center; color: red; border: 2px dashed red; padding: 6px; font-weight: bold; font-size: 11px; margin-bottom: 10px;">
              ** VENTA PENDIENTE DE SINCRONIZAR **
            </div>`

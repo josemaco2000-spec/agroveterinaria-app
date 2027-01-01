@@ -27,13 +27,15 @@ function redirigirPorRol(rol) {
 // verificarse en el servidor (éxito o rechazo explícito), cachea el hash
 // localmente para que el mismo usuario pueda entrar sin red la próxima vez.
 async function iniciarSesionOnline(email, password) {
-    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({ email, password })
+    const { data: authData, error: authError } = await window.Conexion.conLimite(
+        supabase.auth.signInWithPassword({ email, password }), 10000)
     if (authError) throw authError
 
     const userId = authData.user.id
     let perfil = null
     try {
-        const { data, error } = await supabase.from('perfiles').select('rol, nombre_completo').eq('id', userId).single()
+        const { data, error } = await window.Conexion.conLimite(
+            supabase.from('perfiles').select('rol, nombre_completo').eq('id', userId).single(), 10000)
         if (error) throw error
         perfil = data
     } catch (e) {
