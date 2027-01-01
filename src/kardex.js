@@ -24,7 +24,8 @@ async function validarAccesoAdmin() {
 
     await Promise.all([
         cargarProductosDropdown(),
-        cargarMovimientosKardex()
+        cargarMovimientosKardex(),
+        cargarTotalLotes().catch(err => console.warn('No se pudo contar los lotes:', err))
     ])
 }
 
@@ -88,11 +89,32 @@ async function cargarProductosDropdown() {
     }
 }
 
+// Etiqueta, tono y signo de cada tipo de movimiento
+const TIPOS_MOVIMIENTO = {
+    ENTRADA_COMPRA: ['ENTRADA COMPRA', 'ok', '+'],
+    AJUSTE_ENTRADA: ['AJUSTE ENTRADA', 'ok', '+'],
+    AJUSTE_POSITIVO: ['AJUSTE ENTRADA', 'ok', '+'],
+    TRASLADO_ENTRADA: ['TRASLADO ENTRADA', 'info', '+'],
+    TRASLADO_SALIDA: ['TRASLADO SALIDA', 'info', '-'],
+    SALIDA_VENTA: ['SALIDA VENTA', 'neutral', '-'],
+    AJUSTE_SALIDA: ['AJUSTE SALIDA', 'warn', '-'],
+    AJUSTE_NEGATIVO: ['AJUSTE SALIDA', 'warn', '-'],
+    MERMA_VENCIDO: ['MERMA / VENCIDO', 'danger', '-'],
+    EDICION: ['EDICIÓN', 'neutral', '']
+}
+
+async function cargarTotalLotes() {
+    const { count, error } = await supabase.from('lotes').select('id', { count: 'exact', head: true })
+    if (!error && Number.isFinite(count)) {
+        document.getElementById('stat-lotes-activos').textContent = count.toLocaleString('es-GT')
+    }
+}
+
 // 3. Consultar y Renderizar Movimientos Kardex
 async function cargarMovimientosKardex() {
     const tbody = document.getElementById('tabla-kardex')
     const countTag = document.getElementById('registros-count')
-    tbody.innerHTML = '<tr><td colspan="6" class="p-6 text-center text-gray-500">Cargando movimientos de Kardex...</td></tr>'
+    tbody.innerHTML = UI.filasCarga(6)
 
     try {
         let query = supabase
@@ -143,21 +165,11 @@ async function cargarMovimientosKardex() {
         const list = movimientos || []
 
         if (countTag) {
-            countTag.textContent = `${list.length} registros encontrados`
+            countTag.textContent = list.length === 1 ? '1 registro' : `${list.length.toLocaleString('es-GT')} registros`
         }
 
         if (list.length === 0) {
-            tbody.innerHTML = `
-                <tr>
-                    <td colspan="6" class="p-0">
-                        <div class="py-12 px-6 rounded-3xl bg-forest-950/40 border border-dashed border-emerald-500/20 text-center flex flex-col items-center justify-center my-2">
-                            <svg class="w-16 h-16 text-slate-400 dark:text-slate-500 mb-3 stroke-[1.2]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
-                            </svg>
-                            <p class="text-xs text-slate-400 dark:text-slate-500 font-medium">No se encontraron movimientos registrados en Kardex con los filtros aplicados.</p>
-                        </div>
-                    </td>
-                </tr>`
+            tbody.innerHTML = UI.filaVacia(6, 'Sin movimientos', 'No hay registros con estos filtros.', 'kardex')
             actualizarMetricasResumen([])
             return
         }
@@ -170,79 +182,27 @@ async function cargarMovimientosKardex() {
             const lote = m.lotes
             const fechaStr = new Date(m.created_at).toLocaleString('es-GT', { dateStyle: 'medium', timeStyle: 'short' })
 
-            // Formatear Badges según el Tipo de Movimiento
-            let badgeTipo = ''
-            let signoCantidad = ''
-            let colorCantidad = ''
+            // Las entradas van en verde; las salidas, solo con signo.
+            const [etiqueta, tono, signo] = TIPOS_MOVIMIENTO[m.tipo_movimiento] || [UI.esc(m.tipo_movimiento), 'neutral', '']
 
-            switch (m.tipo_movimiento) {
-                case 'ENTRADA_COMPRA':
-                    badgeTipo = '<span class="inline-block bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/20 text-xs font-bold px-2.5 py-1 rounded-full">📥 ENTRADA COMPRA</span>'
-                    signoCantidad = '+'
-                    colorCantidad = 'text-emerald-600 dark:text-emerald-400 font-extrabold'
-                    break
-                case 'AJUSTE_ENTRADA':
-                case 'AJUSTE_POSITIVO':
-                    badgeTipo = '<span class="inline-block bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-xs font-bold px-2.5 py-1 rounded-full">➕ AJUSTE ENTRADA</span>'
-                    signoCantidad = '+'
-                    colorCantidad = 'text-emerald-600 dark:text-emerald-400 font-extrabold'
-                    break
-                case 'EDICION':
-                    badgeTipo = '<span class="inline-block bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/20 text-xs font-bold px-2.5 py-1 rounded-full">✏️ EDICIÓN</span>'
-                    colorCantidad = 'text-slate-500 dark:text-slate-400 font-bold'
-                    break
-                case 'TRASLADO_ENTRADA':
-                    badgeTipo = '<span class="inline-block bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-bold px-2.5 py-1 rounded-full">📦 TRASLADO ENTRADA</span>'
-                    signoCantidad = '+'
-                    colorCantidad = 'text-emerald-400 font-extrabold'
-                    break
-                case 'TRASLADO_SALIDA':
-                    badgeTipo = '<span class="inline-block bg-amber-500/10 text-amber-400 border border-amber-500/20 text-xs font-bold px-2.5 py-1 rounded-full">📦 TRASLADO SALIDA</span>'
-                    signoCantidad = '-'
-                    colorCantidad = 'text-amber-400 font-extrabold'
-                    break
-                case 'SALIDA_VENTA':
-                    badgeTipo = '<span class="inline-block bg-blue-500/10 text-blue-600 dark:text-blue-300 border border-blue-500/20 text-xs font-bold px-2.5 py-1 rounded-full">📤 SALIDA VENTA (FEFO)</span>'
-                    signoCantidad = '-'
-                    colorCantidad = 'text-blue-600 dark:text-blue-400 font-extrabold'
-                    break
-                case 'AJUSTE_SALIDA':
-                case 'AJUSTE_NEGATIVO':
-                    badgeTipo = '<span class="inline-block bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 text-xs font-bold px-2.5 py-1 rounded-full">➖ AJUSTE SALIDA</span>'
-                    signoCantidad = '-'
-                    colorCantidad = 'text-rose-600 dark:text-rose-400 font-extrabold'
-                    break
-                case 'MERMA_VENCIDO':
-                    badgeTipo = '<span class="inline-block bg-rose-500/10 text-rose-600 dark:text-rose-300 border border-rose-500/20 text-xs font-bold px-2.5 py-1 rounded-full">⚠️ MERMA / VENCIDO</span>'
-                    signoCantidad = '-'
-                    colorCantidad = 'text-rose-600 dark:text-rose-400 font-extrabold'
-                    break
-                default:
-                    badgeTipo = `<span class="inline-block bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold px-2.5 py-1 rounded-full border border-slate-700">${m.tipo_movimiento}</span>`
-                    signoCantidad = ''
-                    colorCantidad = 'text-slate-800 dark:text-slate-200 font-bold'
-            }
-
-            const loteDisplay = lote 
-                ? `<div><strong class="font-mono text-slate-800 dark:text-slate-200">${lote.numero_lote}</strong></div><div class="text-[11px] text-slate-500 dark:text-slate-400">Venc: ${lote.fecha_vencimiento}</div>`
-                : '<span class="text-slate-400 dark:text-slate-500 italic">Sin lote asignado</span>'
+            const loteDisplay = lote
+                ? `<div class="text-ink">${UI.esc(lote.numero_lote)}</div><div class="sub">${lote.fecha_vencimiento ? `Vence ${UI.esc(lote.fecha_vencimiento)}` : 'Sin vencimiento'}</div>`
+                : '<span class="text-ink-3">Sin lote</span>'
 
             const refDisplay = m.observaciones
-                ? `<span class="text-xs text-slate-600 dark:text-slate-300 italic">${window.Edicion.escapar(m.observaciones)}</span>`
+                ? window.Edicion.escapar(m.observaciones)
                 : m.referencia_id
-                    ? `<span class="font-mono text-xs text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700">Ref #${m.referencia_id.substring(0, 8)}</span>`
-                    : '<span class="text-xs text-slate-400 dark:text-slate-500">Registro automático</span>'
+                    ? `Ref. ${UI.esc(m.referencia_id.substring(0, 8))}`
+                    : '<span class="text-ink-3">Registro automático</span>'
 
             tbodyHtml += `
-                <tr class="glass-panel glass-panel-hover rounded-2xl transition-all duration-200 shadow-sm text-slate-800 dark:text-slate-200 group">
-                    <td class="p-3.5 pl-6 font-mono text-xs text-slate-600 dark:text-slate-300">${fechaStr}</td>
-                    <td class="p-3.5 font-bold text-slate-900 dark:text-white">${prod?.nombre || 'Producto no encontrado'}</td>
-                    <td class="p-3.5 text-xs">${loteDisplay}</td>
-                    <td class="p-3.5">${badgeTipo}</td>
-                    <td class="p-3.5 text-right ${colorCantidad}">
-                        ${signoCantidad}${Number(m.cantidad).toFixed(2)} <span class="text-xs text-slate-500 dark:text-slate-400 font-normal">${prod?.unidad_base || ''}</span>
-                    </td>
-                    <td class="p-3.5 pr-6">${refDisplay}</td>
+                <tr>
+                    <td class="whitespace-nowrap text-ink-2">${fechaStr}</td>
+                    <td class="main min-w-[11rem]">${UI.esc(prod?.nombre || 'Producto no encontrado')}</td>
+                    <td class="whitespace-nowrap">${loteDisplay}</td>
+                    <td><span class="badge badge-${tono}">${etiqueta}</span></td>
+                    <td class="num font-medium ${signo === '+' ? 'text-ok' : ''}">${signo}${Number(m.cantidad).toFixed(2)} <span class="sub">${UI.esc(prod?.unidad_base || '')}</span></td>
+                    <td class="min-w-[14rem] text-ink-2">${refDisplay}</td>
                 </tr>
             `
         })
@@ -251,7 +211,7 @@ async function cargarMovimientosKardex() {
 
     } catch (err) {
         console.error("Error al cargar Kardex:", err)
-        tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-red-500 font-semibold">Error al cargar Kardex: ${err.message}</td></tr>`
+        tbody.innerHTML = UI.filaError(6, UI.esc(err.message))
     }
 }
 
@@ -272,9 +232,9 @@ function actualizarMetricasResumen(movimientos) {
         }
     })
 
-    document.getElementById('stat-total-entradas').textContent = entradas.toLocaleString()
-    document.getElementById('stat-total-salidas').textContent = salidas.toLocaleString()
-    document.getElementById('stat-total-mermas').textContent = mermas.toLocaleString()
+    document.getElementById('stat-total-entradas').textContent = entradas.toLocaleString('es-GT')
+    document.getElementById('stat-total-salidas').textContent = salidas.toLocaleString('es-GT')
+    document.getElementById('stat-total-mermas').textContent = mermas.toLocaleString('es-GT')
 }
 
 // Escuchar envío del formulario de filtros
@@ -349,7 +309,7 @@ formAjuste?.addEventListener('submit', async (e) => {
 
     const btnGuardar = document.getElementById('btn-guardar-ajuste')
     const textoOriginal = btnGuardar.textContent
-    btnGuardar.textContent = 'Guardando...'
+    btnGuardar.textContent = 'Guardando…'
     btnGuardar.disabled = true
 
     const productoId = selectAjusteProducto.value
@@ -376,7 +336,7 @@ formAjuste?.addEventListener('submit', async (e) => {
             })
 
             cerrarModalAjuste()
-            alert('Sin conexión: el ajuste se guardó localmente y se sincronizará automáticamente al recuperar internet.')
+            UI.aviso('Sin conexión: el ajuste se guardó localmente y se sincronizará automáticamente al recuperar internet.')
             return
         }
 
@@ -393,6 +353,7 @@ formAjuste?.addEventListener('submit', async (e) => {
         if (error) throw error
 
         cerrarModalAjuste()
+        UI.aviso('Ajuste registrado.')
         await cargarMovimientosKardex()
     } catch (err) {
         console.error("Error al registrar ajuste de inventario:", err)
@@ -405,10 +366,10 @@ formAjuste?.addEventListener('submit', async (e) => {
 
 window.addEventListener('sync-queue:completado', async ({ detail }) => {
     if (detail.procesadas > 0) {
-        alert(`✅ Sincronización: ${detail.procesadas} venta(s)/ajuste(s) offline guardado(s) en la nube.`)
+        UI.aviso(`Sincronización: ${detail.procesadas} venta(s) o ajuste(s) guardado(s) en la nube.`)
     }
     if (detail.fallidasDefinitivas > 0) {
-        alert(`⚠️ ${detail.fallidasDefinitivas} operación(es) offline NO se pudieron sincronizar (requieren revisión del administrador).`)
+        alert(`${detail.fallidasDefinitivas} operación(es) offline NO se pudieron sincronizar (requieren revisión del administrador).`)
     }
     await cargarMovimientosKardex()
 })

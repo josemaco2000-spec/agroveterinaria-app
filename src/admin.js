@@ -31,11 +31,14 @@ async function validarAccesoAdmin() {
         avatarInitialsEl.textContent = iniciales
     }
 
+    document.getElementById('tabla-ventas-recientes').innerHTML = UI.filasCarga(6)
+
     // Cargar información inicial de Ventas, Compras y Stock
     await Promise.all([
         cargarVentasYGanancias(),
         cargarCompras(),
         cargarAlertaStockBajo(),
+        cargarCuentasPorCobrar(),
         cargarVentasOfflineFallidas(),
         cargarAjustesOfflineFallidos()
     ])
@@ -78,6 +81,7 @@ async function cargarVentasYGanancias() {
 
     } catch (err) {
         console.error("Error al cargar ventas:", err)
+        document.getElementById('tabla-ventas-recientes').innerHTML = UI.filaError(6, 'Revisa la conexión y recarga la página.')
     }
 }
 
@@ -208,25 +212,25 @@ function procesarYRenderizarDashboard() {
     const statFacturasSubEl = document.getElementById('stat-facturas-sub')
 
     if (statVentasEl) statVentasEl.textContent = `Q${acumuladoVentas.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-    if (statVentasSubEl) statVentasSubEl.textContent = `${ventasFiltradas.length} transacciones registradas`
+    if (statVentasSubEl) statVentasSubEl.textContent = `${ventasFiltradas.length} venta${ventasFiltradas.length === 1 ? '' : 's'}`
 
     if (statGananciaEl) statGananciaEl.textContent = `Q${acumuladoGanancia.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-    if (statGananciaSubEl) statGananciaSubEl.textContent = `Margen Neto: ${margenPorcentaje.toFixed(1)}%`
+    if (statGananciaSubEl) statGananciaSubEl.textContent = `Margen de ${margenPorcentaje.toFixed(1)}%`
 
     const pendientesCount = todasLasVentas.filter(v => v.estado_factura === 'pendiente').length
     if (statFacturasEl) statFacturasEl.textContent = pendientesCount
-    if (statFacturasSubEl) statFacturasSubEl.textContent = `${pendientesCount} pendientes de facturar SAT`
+    if (statFacturasSubEl) statFacturasSubEl.textContent = pendientesCount ? 'Falta emitir la factura en la SAT' : 'Todo facturado'
 
     const countTag = document.getElementById('ventas-count-tag')
-    if (countTag) countTag.textContent = `${ventasFiltradas.length} ventas en periodo`
+    if (countTag) countTag.textContent = ventasFiltradas.length > 15 ? `15 de ${ventasFiltradas.length} ventas del período` : `${ventasFiltradas.length} venta${ventasFiltradas.length === 1 ? '' : 's'} en el período`
 
     // --- VISTA 1: GANANCIAS REALES ---
     const elGanVentas = document.getElementById('rep-ganancias-ventas')
     const elGanCostos = document.getElementById('rep-ganancias-costos')
     const elGanUtilidad = document.getElementById('rep-ganancias-utilidad')
-    if (elGanVentas) elGanVentas.textContent = `Q${acumuladoVentas.toFixed(2)}`
-    if (elGanCostos) elGanCostos.textContent = `Q${acumuladoCostos.toFixed(2)}`
-    if (elGanUtilidad) elGanUtilidad.textContent = `Q${acumuladoGanancia.toFixed(2)} (${margenPorcentaje.toFixed(1)}%)`
+    if (elGanVentas) elGanVentas.textContent = `${UI.dinero(acumuladoVentas)}`
+    if (elGanCostos) elGanCostos.textContent = `${UI.dinero(acumuladoCostos)}`
+    if (elGanUtilidad) elGanUtilidad.textContent = `${UI.dinero(acumuladoGanancia)} (${margenPorcentaje.toFixed(1)}%)`
 
     // --- VISTA 2: COMPRAS & SURTIDO ---
     let totalCompras = 0
@@ -239,10 +243,12 @@ function procesarYRenderizarDashboard() {
     const elCompCredito = document.getElementById('rep-compras-credito')
     const elCompBase = document.getElementById('rep-compras-base')
 
-    if (elCompTotal) elCompTotal.textContent = `Q${totalCompras.toFixed(2)}`
-    if (elCompCount) elCompCount.textContent = `${comprasFiltradas.length} órdenes de abastecimiento`
-    if (elCompCredito) elCompCredito.textContent = `Q${creditoFiscalIVA.toFixed(2)}`
-    if (elCompBase) elCompBase.textContent = `Q${baseCompras.toFixed(2)}`
+    if (elCompTotal) elCompTotal.textContent = `${UI.dinero(totalCompras)}`
+    if (elCompCount) elCompCount.textContent = `(${comprasFiltradas.length} compra${comprasFiltradas.length === 1 ? '' : 's'})`
+    document.getElementById('stat-compras').textContent = UI.dinero(totalCompras)
+    document.getElementById('stat-compras-sub').textContent = `${comprasFiltradas.length} compra${comprasFiltradas.length === 1 ? '' : 's'} a proveedores`
+    if (elCompCredito) elCompCredito.textContent = `${UI.dinero(creditoFiscalIVA)}`
+    if (elCompBase) elCompBase.textContent = `${UI.dinero(baseCompras)}`
 
     renderTablaCompras(comprasFiltradas)
 
@@ -257,29 +263,116 @@ function procesarYRenderizarDashboard() {
     const elIvaEstado = document.getElementById('sat-iva-estado')
     const elExplicacion = document.getElementById('sat-explicacion-contador')
 
-    if (elDebito) elDebito.textContent = `Q${debitoFiscalIVA.toFixed(2)}`
-    if (elCredito) elCredito.textContent = `Q${creditoFiscalIVA.toFixed(2)}`
+    if (elDebito) elDebito.textContent = `${UI.dinero(debitoFiscalIVA)}`
+    if (elCredito) elCredito.textContent = `${UI.dinero(creditoFiscalIVA)}`
 
     if (elIvaNeto) {
         if (ivaNetoPagar >= 0) {
-            elIvaNeto.textContent = `Q${ivaNetoPagar.toFixed(2)}`
-            elIvaNeto.className = "text-2xl font-extrabold text-amber-600 dark:text-amber-400"
-            if (elIvaEstado) elIvaEstado.textContent = "Débito Fiscal − Crédito Fiscal (Impuesto Estimado a Pagar)"
+            elIvaNeto.textContent = `${UI.dinero(ivaNetoPagar)}`
+            elIvaNeto.className = ""
+            if (elIvaEstado) elIvaEstado.textContent = "IVA estimado por pagar"
             if (elExplicacion) {
-                elExplicacion.innerHTML = `En el período seleccionado, el <strong>Débito Fiscal</strong> generado por ventas afectas (Q${debitoFiscalIVA.toFixed(2)}) supera al <strong>Crédito Fiscal</strong> de compras registradas (Q${creditoFiscalIVA.toFixed(2)}). El monto a declarar y pagar ante SAT se calcula en <strong>Q${ivaNetoPagar.toFixed(2)}</strong>.`
+                elExplicacion.innerHTML = `En el período seleccionado, el <strong>Débito Fiscal</strong> generado por ventas afectas (${UI.dinero(debitoFiscalIVA)}) supera al <strong>Crédito Fiscal</strong> de compras registradas (${UI.dinero(creditoFiscalIVA)}). El monto a declarar y pagar ante SAT se calcula en <strong>${UI.dinero(ivaNetoPagar)}</strong>.`
             }
         } else {
             const remanente = Math.abs(ivaNetoPagar)
-            elIvaNeto.textContent = `Q${remanente.toFixed(2)} (A Favor)`
-            elIvaNeto.className = "text-2xl font-extrabold text-emerald-600 dark:text-emerald-400"
-            if (elIvaEstado) elIvaEstado.textContent = "Crédito Fiscal Excedente (Saldo a Favor)"
+            elIvaNeto.textContent = `${UI.dinero(remanente)} (a favor)`
+            elIvaNeto.className = "!text-ok"
+            if (elIvaEstado) elIvaEstado.textContent = "Crédito fiscal a favor"
             if (elExplicacion) {
-                elExplicacion.innerHTML = `En el período seleccionado, el <strong>Crédito Fiscal</strong> por compras de insumos (Q${creditoFiscalIVA.toFixed(2)}) es mayor al Débito Fiscal de ventas (Q${debitoFiscalIVA.toFixed(2)}). Se acumula un <strong>remanente de Crédito Fiscal a favor de Q${remanente.toFixed(2)}</strong> para compensación en el siguiente mes.`
+                elExplicacion.innerHTML = `En el período seleccionado, el <strong>Crédito Fiscal</strong> por compras de insumos (${UI.dinero(creditoFiscalIVA)}) es mayor al Débito Fiscal de ventas (${UI.dinero(debitoFiscalIVA)}). Se acumula un <strong>remanente de Crédito Fiscal a favor de ${UI.dinero(remanente)}</strong> para compensación en el siguiente mes.`
             }
         }
     }
 
+    renderGraficaVentas(ventasProcesadas, rangoSeleccionado)
     renderTablaVentasRecientes(ventasProcesadas)
+}
+
+// Ventas por hora, día o mes según el período. Usa los mismos totales de la tabla.
+function renderGraficaVentas(ventas, rango) {
+    const caja = document.getElementById('grafica-ventas')
+    if (!caja) return
+    const ahora = new Date()
+    const grupos = []
+    let clave
+    let titulo
+
+    if (rango === 'hoy') {
+        titulo = 'Ventas por hora'
+        clave = f => String(f.getHours())
+        const horas = ventas.map(v => new Date(v.fecha_venta).getHours())
+        const desde = Math.min(7, ...horas)
+        const hasta = Math.max(18, ...horas)
+        for (let h = desde; h <= hasta; h++) grupos.push({ clave: String(h), corto: `${h}h`, largo: `${h}:00 a ${h}:59`, total: 0, n: 0 })
+    } else if (rango === 'todo') {
+        titulo = 'Ventas por mes'
+        clave = f => `${f.getFullYear()}-${f.getMonth()}`
+        const primera = ventas.reduce((min, v) => Math.min(min, new Date(v.fecha_venta).getTime()), ahora.getTime())
+        // Hasta 24 meses; lo anterior sigue contado en las cifras de arriba.
+        const inicio = new Date(Math.max(primera, new Date(ahora.getFullYear(), ahora.getMonth() - 23, 1).getTime()))
+        for (let f = new Date(inicio.getFullYear(), inicio.getMonth(), 1); f <= ahora; f.setMonth(f.getMonth() + 1)) {
+            grupos.push({ clave: clave(f), corto: f.toLocaleDateString('es-GT', { month: 'short' }), largo: f.toLocaleDateString('es-GT', { month: 'long', year: 'numeric' }), total: 0, n: 0 })
+        }
+    } else {
+        titulo = 'Ventas por día'
+        clave = f => f.toDateString()
+        const inicio = rango === 'semana'
+            ? new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - 7)
+            : new Date(ahora.getFullYear(), ahora.getMonth(), 1)
+        for (let f = inicio; f <= ahora; f.setDate(f.getDate() + 1)) {
+            grupos.push({ clave: clave(f), corto: rango === 'semana' ? f.toLocaleDateString('es-GT', { weekday: 'short', day: 'numeric' }) : String(f.getDate()), largo: f.toLocaleDateString('es-GT', { weekday: 'long', day: 'numeric', month: 'long' }), total: 0, n: 0 })
+        }
+    }
+
+    const porClave = new Map(grupos.map(g => [g.clave, g]))
+    ventas.forEach(v => {
+        const g = porClave.get(clave(new Date(v.fecha_venta)))
+        if (g) { g.total += v.metricas.totalVenta; g.n++ }
+    })
+
+    document.getElementById('titulo-grafica').textContent = titulo
+    const nota = document.getElementById('grafica-nota')
+    const maximo = Math.max(...grupos.map(g => g.total))
+    if (!(maximo > 0)) {
+        nota.textContent = ''
+        caja.innerHTML = UI.vacio('Sin ventas en este período', 'Elige otro período arriba.', 'resumen')
+        return
+    }
+    nota.textContent = `Mayor: ${UI.dinero(maximo)}, ${grupos.find(g => g.total === maximo).largo}`
+
+    // Tope del eje redondeado a 1, 2, 2.5 o 5 por potencia de diez.
+    const base = 10 ** Math.floor(Math.log10(maximo / 2))
+    const paso = [1, 2, 2.5, 5, 10].map(m => m * base).find(p => p * 2 >= maximo)
+    const tope = paso * 2
+    const cada = Math.ceil(grupos.length / 16)
+
+    caja.innerHTML = `
+        <div class="flex h-52 gap-3" aria-hidden="true">
+            <div class="relative w-14 flex-none text-right text-xs text-ink-3">
+                ${[2, 1, 0].map(i => `<span class="absolute right-0 -translate-y-1/2" style="top:${100 - i * 50}%">Q${(paso * i).toLocaleString('es-GT')}</span>`).join('')}
+            </div>
+            <div class="relative flex flex-1 items-end">
+                ${[0, 50, 100].map(t => `<span class="absolute inset-x-0 border-t ${t === 100 ? 'border-line-strong' : 'border-line'}" style="top:${t}%"></span>`).join('')}
+                ${grupos.map((g, i) => `<div class="group relative flex h-full flex-1 items-end justify-center px-px" data-barra="${i}"><span class="w-full max-w-7 rounded-t bg-brand transition-colors group-hover:bg-brand-hover" style="height:${g.total > 0 ? Math.max(1, g.total / tope * 100) : 0}%"></span></div>`).join('')}
+                <div id="grafica-detalle" class="pointer-events-none absolute z-10 hidden whitespace-nowrap rounded border border-line-strong bg-surface px-2.5 py-1.5 text-sm shadow-pop"></div>
+            </div>
+        </div>
+        <div class="mt-1.5 flex pl-[4.25rem] text-xs text-ink-3" aria-hidden="true">${grupos.map((g, i) => `<span class="flex-1 overflow-visible whitespace-nowrap text-center">${i % cada === 0 ? g.corto : ''}</span>`).join('')}</div>
+        <div class="sr-only"><table><caption>${titulo}</caption><thead><tr><th>Período</th><th>Ventas</th><th>Total</th></tr></thead><tbody>${grupos.filter(g => g.n).map(g => `<tr><td>${g.largo}</td><td>${g.n}</td><td>${UI.dinero(g.total)}</td></tr>`).join('')}</tbody></table></div>`
+
+    const detalle = caja.querySelector('#grafica-detalle')
+    caja.onpointerover = (e) => {
+        const barra = e.target.closest('[data-barra]')
+        detalle.classList.toggle('hidden', !barra)
+        if (!barra) return
+        const g = grupos[barra.dataset.barra]
+        detalle.innerHTML = `<strong class="font-semibold">${UI.dinero(g.total)}</strong><br><span class="text-ink-2">${g.largo}, ${g.n} venta${g.n === 1 ? '' : 's'}</span>`
+        const centro = barra.offsetLeft + barra.offsetWidth / 2
+        detalle.style.left = `${Math.min(Math.max(0, centro - detalle.offsetWidth / 2), barra.parentElement.offsetWidth - detalle.offsetWidth)}px`
+        detalle.style.top = '0'
+    }
+    caja.onpointerleave = () => detalle.classList.add('hidden')
 }
 
 function renderTablaCompras(compras) {
@@ -288,7 +381,7 @@ function renderTablaCompras(compras) {
 
     tbody.innerHTML = ''
     if (compras.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-slate-400">Sin compras registradas en este período</td></tr>'
+        tbody.innerHTML = UI.filaVacia(5, 'Sin compras en este período', 'Elige otro período arriba.', 'compra')
         return
     }
 
@@ -300,12 +393,12 @@ function renderTablaCompras(compras) {
         const creditoIva = totalNum - (totalNum / 1.12)
 
         comprasHtml += `
-            <tr class="hover:bg-slate-100 dark:hover:bg-forest-950/60 transition">
-                <td class="p-3 text-slate-400">${fechaFormat}</td>
-                <td class="p-3 font-bold text-slate-200">${provNombre}</td>
-                <td class="p-3 font-mono text-emerald-400">${c.no_comprobante || 'S/N'}</td>
-                <td class="p-3 text-right font-extrabold text-blue-400">Q${totalNum.toFixed(2)}</td>
-                <td class="p-3 text-right font-bold text-teal-400">Q${creditoIva.toFixed(2)}</td>
+            <tr>
+                <td class="whitespace-nowrap">${fechaFormat}</td>
+                <td class="main">${UI.esc(provNombre)}</td>
+                <td>${UI.esc(c.no_comprobante || 'S/N')}</td>
+                <td class="num main">${UI.dinero(totalNum)}</td>
+                <td class="num">${UI.dinero(creditoIva)}</td>
             </tr>
         `
     })
@@ -320,18 +413,7 @@ function renderTablaVentasRecientes(ventasProcesadas) {
     tbody.innerHTML = ''
 
     if (ventasProcesadas.length === 0) {
-        tbody.innerHTML = `
-            <tr>
-                <td colspan="6" class="p-0">
-                    <div class="py-14 px-6 rounded-3xl bg-forest-950/40 border border-dashed border-emerald-500/20 text-center flex flex-col items-center justify-center my-2 animate-fade-in">
-                        <h3 class="text-base font-bold text-white mb-1 tracking-wide">Sin Ventas Registradas</h3>
-                        <p class="text-xs text-slate-400 max-w-sm mb-6 leading-relaxed">
-                            No se encontraron transacciones para el periodo seleccionado.
-                        </p>
-                    </div>
-                </td>
-            </tr>
-        `
+        tbody.innerHTML = UI.filaVacia(6, 'Sin ventas en este período', 'Elige otro período arriba.', 'factura')
         return
     }
 
@@ -341,26 +423,16 @@ function renderTablaVentasRecientes(ventasProcesadas) {
     ultimasVentas.forEach(v => {
         const shortId = v.id.substring(0, 8)
         const fechaFormat = new Date(v.fecha_venta).toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' })
-        const totalForm = v.metricas.totalVenta.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-        const gananciaForm = v.metricas.gananciaNetaVenta.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-
         const esPendiente = v.estado_factura === 'pendiente'
-        const badgeEstado = esPendiente
-            ? '<span class="inline-flex items-center gap-1 bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[11px] px-3 py-1 rounded-full font-bold">⏳ Pendiente SAT</span>'
-            : '<span class="inline-flex items-center gap-1 bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 text-[11px] px-3 py-1 rounded-full font-bold">✓ Facturada</span>'
 
         tbodyHtml += `
-            <tr class="glass-panel glass-panel-hover rounded-2xl transition-all duration-200 shadow-sm text-slate-200 group">
-                <td class="py-4 pl-6 font-mono text-xs font-bold text-emerald-400 group-hover:text-emerald-300">#${shortId}</td>
-                <td class="py-4 text-xs font-medium text-slate-300">${fechaFormat}</td>
-                <td class="py-4 text-center">
-                    <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-forest-950/80 text-slate-200 border border-slate-700">
-                        ${v.metricas.cantidadItemsTotal}
-                    </span>
-                </td>
-                <td class="py-4 font-extrabold text-amber-400 text-base tracking-tight">Q${totalForm}</td>
-                <td class="py-4 font-extrabold text-violet-400 text-base tracking-tight">Q${gananciaForm}</td>
-                <td class="py-4 pr-6">${badgeEstado}</td>
+            <tr>
+                <td class="text-ink-2">${shortId}</td>
+                <td class="whitespace-nowrap">${fechaFormat}</td>
+                <td class="num">${v.metricas.cantidadItemsTotal}</td>
+                <td class="num main">${UI.dinero(v.metricas.totalVenta)}</td>
+                <td class="num">${UI.dinero(v.metricas.gananciaNetaVenta)}</td>
+                <td>${esPendiente ? '<span class="badge badge-warn">Pendiente</span>' : '<span class="badge badge-ok">Facturada</span>'}</td>
             </tr>
         `
     })
@@ -377,15 +449,45 @@ async function cargarAlertaStockBajo() {
 
         if (error) throw error
 
-        const count = (prodsBajos || []).filter(p => p.activo !== false).length
-        document.getElementById('stat-stock').textContent = `${count} productos`
+        const bajos = (prodsBajos || []).filter(p => p.activo !== false)
+        const count = bajos.length
+        document.getElementById('stat-stock').textContent = `${count} producto${count === 1 ? '' : 's'}`
         document.getElementById('stat-stock-sub').textContent = count > 0
-            ? `${count} ítems con stock ≤ 10`
-            : 'Stock en niveles óptimos'
+            ? '10 unidades base o menos'
+            : 'Ningún producto con 10 o menos'
+
+        document.getElementById('lista-stock-bajo').innerHTML = bajos
+            .sort((a, b) => Number(a.stock_base) - Number(b.stock_base))
+            .slice(0, 5)
+            .map(p => `
+                <li class="flex items-baseline justify-between gap-3 py-1">
+                    <span class="truncate">${UI.esc(p.nombre)}</span>
+                    ${Number(p.stock_base) <= 0
+                        ? '<span class="badge badge-danger">Agotado</span>'
+                        : `<span class="whitespace-nowrap font-medium">${UI.cantidad(p.stock_base)} <span class="font-normal text-ink-3">${UI.esc(p.unidad_base || '')}</span></span>`}
+                </li>`).join('')
 
     } catch (err) {
         console.error("Error al cargar alerta de stock bajo:", err)
-        document.getElementById('stat-stock').textContent = "0 productos"
+        document.getElementById('stat-stock').textContent = '—'
+        document.getElementById('stat-stock-sub').textContent = 'No se pudo consultar'
+    }
+}
+
+// 8a. Saldo pendiente de los clientes. Solo lectura.
+async function cargarCuentasPorCobrar() {
+    const total = document.getElementById('stat-por-cobrar')
+    const nota = document.getElementById('stat-por-cobrar-sub')
+    try {
+        const { data, error } = await supabase.from('clientes').select('id, saldo_actual').gt('saldo_actual', 0)
+        if (error) throw error
+        const deudores = data || []
+        total.textContent = UI.dinero(deudores.reduce((suma, c) => suma + (Number(c.saldo_actual) || 0), 0))
+        nota.textContent = deudores.length === 0 ? 'Ningún cliente con saldo' : `${deudores.length} cliente${deudores.length === 1 ? '' : 's'} con saldo, a hoy`
+    } catch (err) {
+        console.error('Error al cargar cuentas por cobrar:', err)
+        total.textContent = '—'
+        nota.textContent = 'No se pudo consultar'
     }
 }
 
@@ -426,15 +528,13 @@ async function cargarVentasOfflineFallidas() {
             const cantidadItems = Array.isArray(v.items) ? v.items.length : 0
 
             filas += `
-                <tr class="glass-panel glass-panel-hover rounded-2xl transition-all duration-200 shadow-sm text-slate-800 dark:text-slate-200">
-                    <td class="p-3.5 pl-4 font-mono text-xs">${fecha}</td>
-                    <td class="p-3.5 font-extrabold text-amber-600 dark:text-amber-400">Q${totalFmt}</td>
-                    <td class="p-3.5 text-xs text-rose-600 dark:text-rose-300 max-w-xs">${v.error_mensaje}</td>
-                    <td class="p-3.5 text-xs">${cantidadItems} ítem(s)</td>
-                    <td class="p-3.5 text-center pr-4">
-                        <button class="btn-resolver-offline bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow transition" data-id="${v.id}">
-                            ✓ Marcar resuelta
-                        </button>
+                <tr>
+                    <td class="whitespace-nowrap">${fecha}</td>
+                    <td class="num main">Q${totalFmt}</td>
+                    <td class="min-w-60">${UI.esc(v.error_mensaje)}</td>
+                    <td class="num">${cantidadItems}</td>
+                    <td class="acts">
+                        <button type="button" class="btn-resolver-offline btn btn-secondary btn-sm" data-id="${v.id}">Marcar resuelta</button>
                     </td>
                 </tr>
             `
@@ -444,7 +544,7 @@ async function cargarVentasOfflineFallidas() {
         tbody.querySelectorAll('.btn-resolver-offline').forEach(btn => {
             btn.addEventListener('click', async () => {
                 const id = btn.getAttribute('data-id')
-                if (!confirm('¿Confirmas que ya revisaste y resolviste esta venta offline (rehecha, descartada o ajustada)?')) return
+                if (!await UI.confirmar({ titulo: '¿Marcar esta venta como resuelta?', detalle: 'Confirma que ya la rehiciste, descartaste o ajustaste. Dejará de aparecer en esta lista.', aceptar: 'Marcar resuelta' })) return
 
                 btn.disabled = true
                 btn.textContent = 'Guardando...'
@@ -467,7 +567,7 @@ async function cargarVentasOfflineFallidas() {
                     console.error("Error al marcar venta offline como resuelta:", err)
                     alert("No se pudo marcar como resuelta: " + (err.message || err))
                     btn.disabled = false
-                    btn.textContent = '✓ Marcar resuelta'
+                    btn.textContent = 'Marcar resuelta'
                 }
             })
         })
@@ -508,15 +608,13 @@ async function cargarAjustesOfflineFallidos() {
             const cantidadFmt = Number(m.cantidad).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
             filas += `
-                <tr class="glass-panel glass-panel-hover rounded-2xl transition-all duration-200 shadow-sm text-slate-800 dark:text-slate-200">
-                    <td class="p-3.5 pl-4 font-mono text-xs">${fecha}</td>
-                    <td class="p-3.5 text-xs font-bold">${m.tipo_movimiento}</td>
-                    <td class="p-3.5 font-extrabold text-amber-600 dark:text-amber-400">${cantidadFmt}</td>
-                    <td class="p-3.5 text-xs text-rose-600 dark:text-rose-300 max-w-xs">${m.error_mensaje}</td>
-                    <td class="p-3.5 text-center pr-4">
-                        <button class="btn-resolver-ajuste-offline bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow transition" data-id="${m.id}">
-                            ✓ Marcar resuelta
-                        </button>
+                <tr>
+                    <td class="whitespace-nowrap">${fecha}</td>
+                    <td>${UI.esc(m.tipo_movimiento)}</td>
+                    <td class="num">${cantidadFmt}</td>
+                    <td class="min-w-60">${UI.esc(m.error_mensaje)}</td>
+                    <td class="acts">
+                        <button type="button" class="btn-resolver-ajuste-offline btn btn-secondary btn-sm" data-id="${m.id}">Marcar resuelto</button>
                     </td>
                 </tr>
             `
@@ -526,7 +624,7 @@ async function cargarAjustesOfflineFallidos() {
         tbody.querySelectorAll('.btn-resolver-ajuste-offline').forEach(btn => {
             btn.addEventListener('click', async () => {
                 const id = btn.getAttribute('data-id')
-                if (!confirm('¿Confirmas que ya revisaste y resolviste este ajuste offline (rehecho, descartado o corregido)?')) return
+                if (!await UI.confirmar({ titulo: '¿Marcar este ajuste como resuelto?', detalle: 'Confirma que ya lo rehiciste, descartaste o corregiste. Dejará de aparecer en esta lista.', aceptar: 'Marcar resuelto' })) return
 
                 btn.disabled = true
                 btn.textContent = 'Guardando...'
@@ -549,7 +647,7 @@ async function cargarAjustesOfflineFallidos() {
                     console.error("Error al marcar ajuste offline como resuelto:", err)
                     alert("No se pudo marcar como resuelto: " + (err.message || err))
                     btn.disabled = false
-                    btn.textContent = '✓ Marcar resuelta'
+                    btn.textContent = 'Marcar resuelto'
                 }
             })
         })
@@ -560,58 +658,33 @@ async function cargarAjustesOfflineFallidos() {
 }
 
 // 9. Manejo de Sub-Vistas Financieras
-const btnGanancias = document.getElementById('btn-vista-ganancias')
-const btnCompras = document.getElementById('btn-vista-compras')
-const btnImpuestos = document.getElementById('btn-vista-impuestos')
-
-const vGanancias = document.getElementById('vista-container-ganancias')
-const vCompras = document.getElementById('vista-container-compras')
-const vImpuestos = document.getElementById('vista-container-impuestos')
-
 function cambiarVistaFinanciera(vista) {
-    const btnGanancias = document.getElementById('btn-vista-ganancias');
-    const btnCompras = document.getElementById('btn-vista-compras');
-    const btnImpuestos = document.getElementById('btn-vista-impuestos');
-
-    const vGanancias = document.getElementById('vista-container-ganancias');
-    const vCompras = document.getElementById('vista-container-compras');
-    const vImpuestos = document.getElementById('vista-container-impuestos');
-
-    const botones = [btnGanancias, btnCompras, btnImpuestos].filter(Boolean);
-    const vistas = [vGanancias, vCompras, vImpuestos].filter(Boolean);
-
-    // Resetear estilos de todos los botones y ocultar todas las vistas
-    botones.forEach(b => {
-        b.classList.remove('bg-emerald-600', 'text-white', 'shadow-md');
-        b.classList.add('text-slate-400');
-    });
-    vistas.forEach(v => v.classList.add('hidden'));
-
-    // Activar la vista y estilo del botón seleccionado
-    if (vista === 'ganancias') {
-        btnGanancias?.classList.add('bg-emerald-600', 'text-white', 'shadow-md');
-        btnGanancias?.classList.remove('text-slate-400');
-        vGanancias?.classList.remove('hidden');
-    } else if (vista === 'compras') {
-        btnCompras?.classList.add('bg-emerald-600', 'text-white', 'shadow-md');
-        btnCompras?.classList.remove('text-slate-400');
-        vCompras?.classList.remove('hidden');
-    } else if (vista === 'impuestos') {
-        btnImpuestos?.classList.add('bg-emerald-600', 'text-white', 'shadow-md');
-        btnImpuestos?.classList.remove('text-slate-400');
-        vImpuestos?.classList.remove('hidden');
-    }
+    ['ganancias', 'compras', 'impuestos'].forEach(nombre => {
+        const activa = nombre === vista
+        const boton = document.getElementById(`btn-vista-${nombre}`)
+        boton?.classList.toggle('is-active', activa)
+        boton?.setAttribute('aria-selected', activa)
+        document.getElementById(`vista-container-${nombre}`)?.classList.toggle('hidden', !activa)
+    })
 }
 
-// Event listeners asignados con los IDs exactos del HTML
 document.getElementById('btn-vista-ganancias')?.addEventListener('click', () => cambiarVistaFinanciera('ganancias'));
 document.getElementById('btn-vista-compras')?.addEventListener('click', () => cambiarVistaFinanciera('compras'));
 document.getElementById('btn-vista-impuestos')?.addEventListener('click', () => cambiarVistaFinanciera('impuestos'));
 
-// Listeners con captura segura
-document.getElementById('btnGanancias')?.addEventListener('click', () => cambiarVistaFinanciera('ganancias'));
-document.getElementById('btnCompras')?.addEventListener('click', () => cambiarVistaFinanciera('compras'));
-document.getElementById('btnImpuestos')?.addEventListener('click', () => cambiarVistaFinanciera('impuestos'));
+// El control de período escribe en el select oculto, que es el que leen los cálculos.
+document.querySelectorAll('.segment-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+        document.querySelectorAll('.segment-tab').forEach(t => {
+            t.classList.toggle('is-active', t === tab)
+            t.setAttribute('aria-pressed', t === tab)
+        })
+        const select = document.getElementById('select-rango')
+        select.value = tab.dataset.range
+        select.dispatchEvent(new Event('change'))
+    })
+})
+
 // Globalizar funciones
 window.procesarYRenderizarDashboard = procesarYRenderizarDashboard
 

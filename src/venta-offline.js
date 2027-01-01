@@ -235,7 +235,7 @@ function confirmarAdvertencias(venta) {
   if (vencidos.length === 0) return true
   const lineas = vencidos.map((a) =>
     `• ${a.nombre_producto} — lote ${a.numero_lote || 's/n'} (venció ${String(a.fecha_vencimiento).slice(0, 10)})`)
-  return confirm(`⚠️ PRODUCTO VENCIDO\n\n${lineas.join('\n')}\n\n¿Deseas completar la venta de todos modos?`)
+  return confirm(`PRODUCTO VENCIDO\n\n${lineas.join('\n')}\n\n¿Deseas completar la venta de todos modos?`)
 }
 
 // Sin red: la venta queda en la cola con su identidad completa. El mismo

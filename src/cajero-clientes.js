@@ -27,11 +27,7 @@ async function cargarClientes() {
     const grid = document.getElementById('grid-clientes')
     if (!grid) return
 
-    grid.innerHTML = `
-        <div class="col-span-full bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200 flex items-center justify-center gap-2">
-            <span class="inline-block animate-spin text-2xl">⏳</span> Cargando clientes...
-        </div>
-    `
+    grid.innerHTML = UI.filasCarga(6)
 
     try {
         const { data: clientes, error } = await supabase
@@ -45,11 +41,7 @@ async function cargarClientes() {
         renderizarClientes(todosLosClientes)
     } catch (err) {
         console.error("Error al cargar clientes:", err)
-        grid.innerHTML = `
-            <div class="col-span-full bg-white rounded-3xl p-12 text-center text-rose-500 font-bold border border-slate-200">
-                ❌ Error al cargar los clientes. Intente nuevamente.
-            </div>
-        `
+        grid.innerHTML = UI.filaError(6, 'Revisa la conexión y recarga la página.')
     }
 }
 
@@ -61,11 +53,7 @@ function renderizarClientes(lista) {
     grid.innerHTML = ''
 
     if (lista.length === 0) {
-        grid.innerHTML = `
-            <div class="col-span-full bg-white rounded-3xl p-12 text-center text-slate-400 font-bold border border-slate-200">
-                No se encontraron clientes.
-            </div>
-        `
+        grid.innerHTML = UI.filaVacia(6, 'Ningún cliente coincide', 'Prueba con otra parte del nombre o del NIT.', 'clientes')
         return
     }
 
@@ -73,59 +61,19 @@ function renderizarClientes(lista) {
     lista.forEach(cli => {
         const saldo = Number(cli.saldo_actual || 0)
         const limite = Number(cli.limite_credito || 0)
-        const saldoFmt = saldo.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-        const limiteFmt = limite.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
         gridHtml += `
-            <div class="bg-white hover:bg-slate-50 border-2 border-slate-200 rounded-3xl p-6 shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-5">
-                <div class="space-y-3">
-                    <div class="flex items-start justify-between gap-3">
-                        <div class="flex items-center gap-3">
-                            <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center text-xl font-black shrink-0">
-                                👤
-                            </div>
-                            <div class="min-w-0">
-                                <h3 class="text-lg font-black text-slate-900 leading-snug truncate">${cli.nombre}</h3>
-                                <p class="text-xs font-bold text-slate-500">${cli.nit ? `NIT: ${cli.nit}` : 'CF (Consumidor Final)'}</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="text-xs font-bold text-slate-600 space-y-1 bg-slate-50 p-3 rounded-2xl border border-slate-100">
-                        <div class="flex justify-between">
-                            <span class="text-slate-400">Teléfono:</span>
-                            <span class="text-slate-800">${cli.telefono || 'Sin registrar'}</span>
-                        </div>
-                    </div>
-
-                    <!-- Saldos Gran Formato -->
-                    <div class="grid grid-cols-2 gap-3 pt-1">
-                        <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-center">
-                            <span class="text-[10px] font-extrabold text-rose-700 uppercase tracking-wider block">Saldo Deudor</span>
-                            <span class="text-xl font-black text-rose-600 font-sans">Q ${saldoFmt}</span>
-                        </div>
-                        <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
-                            <span class="text-[10px] font-extrabold text-emerald-700 uppercase tracking-wider block">Límite Crédito</span>
-                            <span class="text-xl font-black text-emerald-600 font-sans">Q ${limiteFmt}</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 2 Botones de Acción Restringidos -->
-                <div class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-                    <button class="btn-abono-cliente min-h-12 py-3 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-md transition active:scale-95 flex items-center justify-center gap-1.5"
-                            data-id="${cli.id}" data-nombre="${cli.nombre}">
-                        <span>💵</span>
-                        <span>+ Nuevo Abono</span>
-                    </button>
-
-                    <button class="btn-ver-fincas min-h-12 py-3 px-3 rounded-2xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-extrabold text-xs transition active:scale-95 flex items-center justify-center gap-1.5"
-                            data-id="${cli.id}" data-nombre="${cli.nombre}">
-                        <span>🏡</span>
-                        <span>Ver Fincas</span>
-                    </button>
-                </div>
-            </div>
+            <tr>
+                <td><div class="main">${UI.esc(cli.nombre)}</div><div class="sub">${cli.nit ? `NIT ${UI.esc(cli.nit)}` : 'Consumidor final'}</div></td>
+                <td class="whitespace-nowrap">${cli.telefono ? UI.esc(cli.telefono) : '<span class="text-ink-3">Sin teléfono</span>'}</td>
+                <td class="num ${saldo > 0 ? 'main' : 'text-ink-3'}">${UI.dinero(saldo)}</td>
+                <td class="num">${UI.dinero(limite)}</td>
+                <td class="num">${UI.dinero(Math.max(0, limite - saldo))}</td>
+                <td class="acts">
+                    <button type="button" class="btn-ver-fincas btn btn-ghost btn-sm" data-id="${cli.id}" data-nombre="${UI.esc(cli.nombre)}">Ver fincas</button>
+                    <button type="button" class="btn-abono-cliente btn btn-secondary btn-sm" data-id="${cli.id}" data-nombre="${UI.esc(cli.nombre)}">Registrar abono</button>
+                </td>
+            </tr>
         `
     })
 
@@ -180,7 +128,7 @@ if (formAbono) {
         const btnGuardar = document.getElementById('btn-guardar-abono')
         const textoOrig = btnGuardar ? btnGuardar.textContent : 'Guardar Abono'
         if (btnGuardar) {
-            btnGuardar.textContent = 'Procesando...'
+            btnGuardar.textContent = 'Guardando…'
             btnGuardar.disabled = true
         }
 
@@ -204,13 +152,13 @@ if (formAbono) {
 
             if (error) throw error
 
-            alert('✅ ¡Abono de crédito registrado con éxito!')
+            UI.aviso(`Abono de ${UI.dinero(monto)} registrado.`)
             cerrarModalAbono()
             await cargarClientes()
 
         } catch (err) {
             console.error("Error al registrar abono:", err)
-            alert("⚠️ Error al procesar el abono: " + (err.message || err))
+            alert("Error al procesar el abono: " + (err.message || err))
         } finally {
             if (btnGuardar) {
                 btnGuardar.textContent = textoOrig
@@ -228,7 +176,7 @@ async function abrirModalFincas(clienteId, clienteNombre) {
     if (!modalFincas || !listaFincasModal) return
 
     document.getElementById('fincas-cliente-nombre').textContent = clienteNombre
-    listaFincasModal.innerHTML = '<div class="text-center py-8 text-slate-400 font-medium">⏳ Cargando fincas del cliente...</div>'
+    listaFincasModal.innerHTML = '<div class="space-y-2 py-3"><span class="skeleton w-1/2"></span><span class="skeleton w-1/3"></span></div>'
     modalFincas.classList.remove('hidden')
 
     try {
@@ -241,31 +189,20 @@ async function abrirModalFincas(clienteId, clienteNombre) {
         if (error) throw error
 
         if (!fincas || fincas.length === 0) {
-            listaFincasModal.innerHTML = `
-                <div class="text-center py-8 text-slate-400 font-medium italic">
-                    Este cliente no tiene fincas registradas.
-                </div>
-            `
+            listaFincasModal.innerHTML = UI.vacio('Sin fincas registradas', '', 'finca')
             return
         }
 
         listaFincasModal.innerHTML = fincas.map(f => `
-            <div class="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-1">
-                <h4 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                    <span>🏡</span> ${f.nombre_finca}
-                </h4>
-                <p class="text-xs font-bold text-slate-600">📍 Ubicación: ${f.ubicacion || 'Sin especificar'}</p>
-                ${f.superficie_manzanas ? `<p class="text-xs font-bold text-slate-500">📐 Tamaño: ${f.superficie_manzanas} manzanas</p>` : ''}
+            <div class="py-2.5">
+                <h3>${UI.esc(f.nombre_finca)}</h3>
+                <p class="text-ink-2">${UI.esc(f.ubicacion || 'Sin ubicación')}${f.superficie_manzanas ? `, ${UI.esc(f.superficie_manzanas)} manzanas` : ''}</p>
             </div>
         `).join('')
 
     } catch (err) {
         console.error("Error al cargar fincas:", err)
-        listaFincasModal.innerHTML = `
-            <div class="text-center py-8 text-rose-500 font-medium">
-                ❌ Error al cargar las fincas del cliente.
-            </div>
-        `
+        listaFincasModal.innerHTML = UI.vacio('No se pudieron cargar las fincas', 'Revisa la conexión e intenta de nuevo.', 'alerta')
     }
 }
 

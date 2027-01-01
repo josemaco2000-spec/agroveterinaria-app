@@ -42,13 +42,7 @@ const dropzone = document.getElementById('dropzone-imagen')
 const fileInput = document.getElementById('prod-imagen')
 const previewContainer = document.getElementById('preview-imagen')
 
-const defaultPreviewHtml = `
-    <svg class="w-8 h-8 text-slate-500 group-hover:text-emerald-400 transition-colors mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
-    </svg>
-    <span class="text-xs text-slate-400 font-medium group-hover:text-slate-200">Haz clic para seleccionar una imagen</span>
-    <span class="text-[10px] text-slate-500 mt-0.5">PNG, JPG, WEBP</span>
-`
+const defaultPreviewHtml = `${UI.icono('imagen')}Elegir una imagen PNG, JPG o WEBP`
 
 function resetPreviewImagen() {
     if (previewContainer) previewContainer.innerHTML = defaultPreviewHtml
@@ -65,14 +59,7 @@ fileInput?.addEventListener('change', (e) => {
         const reader = new FileReader()
         reader.onload = (evt) => {
             if (previewContainer) {
-                previewContainer.innerHTML = `
-                    <div class="relative group/preview w-full flex items-center justify-center">
-                        <img src="${evt.target.result}" class="h-24 max-w-full object-cover rounded-xl border border-emerald-500/40 shadow-md">
-                        <span class="absolute bottom-1 right-1 bg-black/70 text-emerald-400 text-[10px] font-bold px-2 py-0.5 rounded-md backdrop-blur-xs">
-                            ✓ Seleccionada
-                        </span>
-                    </div>
-                `
+                previewContainer.innerHTML = `<img src="${evt.target.result}" alt="" class="h-16 rounded border border-line object-cover"><span>${UI.esc(file.name)}</span>`
             }
         }
         reader.readAsDataURL(file)
@@ -167,7 +154,7 @@ document.getElementById('form-producto')?.addEventListener('submit', async (e) =
 
         if (errorRpc) throw errorRpc
 
-        alert('¡Producto, costo, presentación para el POS, lote inicial (FEFO) y Kardex registrados con éxito!')
+        UI.aviso(`${nombre} quedó registrado con su lote, costo y precio.`)
         document.getElementById('form-producto').reset()
         resetPreviewImagen()
         cerrarModal()
@@ -245,163 +232,244 @@ function formatearPeso(cantidad, unidadBase) {
 // ----------------------------------------------------
 // CARGAR LA TABLA DE INVENTARIO
 // ----------------------------------------------------
+// Datos ya cargados y filtros de la tabla. Filtrar y ordenar no vuelve a
+// consultar la base.
+const STOCK_BAJO = 10       // mismo límite que la alerta del Resumen
+const DIAS_POR_VENCER = 90
+const POR_PAGINA = 50
+let filasInventario = []
+let orden = { campo: null, sentido: 1 }
+let pagina = 0
+
+function formatearFecha(fecha) {
+    if (!fecha) return ''
+    const [anio, mes, dia] = String(fecha).slice(0, 10).split('-')
+    return `${dia}/${mes}/${anio}`
+}
+
+function diasPara(fecha) {
+    const hoy = new Date()
+    hoy.setHours(0, 0, 0, 0)
+    return Math.round((new Date(`${String(fecha).slice(0, 10)}T00:00`) - hoy) / 864e5)
+}
+
 async function cargarInventario() {
     const tbody = document.getElementById('tabla-productos')
     const countBadge = document.getElementById('total-productos-count')
-    if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="p-6 text-center text-slate-400">Cargando inventario...</td></tr>'
-    if (countBadge) countBadge.textContent = 'Cargando...'
+    if (filasInventario.length === 0) tbody.innerHTML = UI.filasCarga(9, 8)
+    countBadge.textContent = 'Cargando...'
 
     try {
         await asegurarPresentacionesDefecto()
 
-        const { data: stockUbicaciones } = await supabase
-            .from('v_stock_productos_ubicacion')
-            .select('*')
-
-        const ubicacionesMap = {}
-        if (stockUbicaciones) {
-            stockUbicaciones.forEach(s => {
-                if (!ubicacionesMap[s.producto_id]) ubicacionesMap[s.producto_id] = {}
-                ubicacionesMap[s.producto_id][s.ubicacion_nombre] = Number(s.stock_disponible) || 0
-            })
-        }
-
-        const { data: todos, error } = await supabase
-            .from('productos')
-            .select(`
-                *,
-                productos_costos (precio_costo)
-            `)
-            .order('created_at', { ascending: false })
+        const [{ data: stockUbicaciones }, { data: todos, error }, { data: lotes }] = await Promise.all([
+            supabase.from('v_stock_productos_ubicacion').select('*'),
+            supabase
+                .from('productos')
+                .select(`
+                    *,
+                    productos_costos (precio_costo),
+                    presentaciones (nombre_presentacion, factor_conversion, precio_venta, usable_en_venta)
+                `)
+                .order('created_at', { ascending: false }),
+            // Si esta consulta falla, la tabla solo queda sin vencimientos.
+            supabase
+                .from('lotes')
+                .select('producto_id, fecha_vencimiento, stock_actual')
+                .gt('stock_actual', 0)
+                .order('fecha_vencimiento', { ascending: true }),
+        ])
 
         if (error) throw error
 
+        const ubicacionesMap = {}
+        ;(stockUbicaciones || []).forEach(s => {
+            if (!ubicacionesMap[s.producto_id]) ubicacionesMap[s.producto_id] = {}
+            ubicacionesMap[s.producto_id][s.ubicacion_nombre] = Number(s.stock_disponible) || 0
+        })
+
+        const vencePorProducto = {}
+        ;(lotes || []).forEach(l => {
+            const actual = vencePorProducto[l.producto_id]
+            if (l.fecha_vencimiento && (!actual || l.fecha_vencimiento < actual)) vencePorProducto[l.producto_id] = l.fecha_vencimiento
+        })
+
         // Los eliminados quedan de baja en la base, sin borrar su historial (migración 40).
-        const productos = (todos || []).filter(p => p.activo !== false)
-
-        if (countBadge) {
-            countBadge.textContent = `${productos ? productos.length : 0} productos`
-        }
-
-        if (tbody) {
-            tbody.innerHTML = ''
-
-            if (!productos || productos.length === 0) {
-                tbody.innerHTML = `
-                    <tr>
-                        <td colspan="6" class="p-0">
-                            <div class="py-12 px-6 rounded-3xl bg-forest-950/40 border border-dashed border-emerald-500/20 text-center flex flex-col items-center justify-center my-2">
-                                <svg class="w-16 h-16 text-slate-400 dark:text-slate-500 mb-3 stroke-[1.2]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
-                                </svg>
-                                <p class="text-xs text-slate-400 dark:text-slate-500 font-medium">No hay productos registrados en Agrovet Campo Alto aún.</p>
-                            </div>
-                        </td>
-                    </tr>`
-                return
+        filasInventario = (todos || []).filter(p => p.activo !== false).map(prod => {
+            const stock = Number(prod.stock_base) || 0
+            const stockPos = ubicacionesMap[prod.id]?.['Área de Venta'] ?? 0
+            const costo = costoDe(prod)
+            const presentaciones = (prod.presentaciones || [])
+                .filter(p => p.usable_en_venta !== false)
+                .sort((a, b) => Number(a.factor_conversion) - Number(b.factor_conversion))
+            const principal = presentaciones[0]
+            const precio = principal ? Number(principal.precio_venta) || 0 : null
+            const costoPresentacion = principal ? costo * (Number(principal.factor_conversion) || 1) : 0
+            const vence = vencePorProducto[prod.id] || null
+            const dias = vence ? diasPara(vence) : null
+            return {
+                prod, stock, stockPos, costo, precio, vence, dias,
+                stockBodega: Math.max(0, stock - stockPos),
+                presentacion: principal?.nombre_presentacion || '',
+                otras: Math.max(0, presentaciones.length - 1),
+                margen: precio > 0 && costo > 0 ? (precio - costoPresentacion) / precio * 100 : null,
+                nombre: (prod.nombre || '').toLowerCase(),
+                buscable: normalizar(`${prod.nombre} ${prod.codigo_barras || ''}`),
             }
-
-    let tbodyHtml = ''
-    productos.forEach(prod => {
-        const costoObj = Array.isArray(prod.productos_costos) ? prod.productos_costos[0] : prod.productos_costos
-        const costoNum = costoObj && costoObj.precio_costo !== undefined ? Number(costoObj.precio_costo) : 0
-        const costoFormateado = costoNum.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-
-        const stockTotal = Number(prod.stock_base) || 0
-        const stockPos = ubicacionesMap[prod.id]?.['Área de Venta'] ?? 0
-        const stockBodega = Math.max(0, stockTotal - stockPos)
-
-        const imgHtml = prod.imagen_url 
-            ? `<img src="${prod.imagen_url}" alt="${prod.nombre}" class="w-10 h-10 object-cover rounded-xl border border-slate-700/80 shadow-sm shrink-0">`
-            : `<div class="w-10 h-10 rounded-xl bg-forest-950 border border-slate-800 flex items-center justify-center text-slate-500 shrink-0" title="Sin imagen">
-                <svg class="w-5 h-5 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
-                </svg>
-               </div>`
-
-        tbodyHtml += `
-            <tr class="glass-panel glass-panel-hover rounded-2xl transition-all duration-200 shadow-sm text-slate-800 dark:text-slate-200 group">
-                <td class="p-3.5 pl-6">${imgHtml}</td>
-                <td class="p-3.5">
-                    <div class="font-bold text-slate-900 dark:text-white">${prod.nombre}</div>
-                    <div class="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">${prod.codigo_barras ? '📦 ' + prod.codigo_barras : 'Sin código'}</div>
-                </td>
-                <td class="p-3.5">
-                    <span class="inline-block bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/20 text-xs px-2.5 py-1 rounded-full font-bold">${prod.categoria || 'General'}</span>
-                </td>
-                <td class="p-3.5 font-semibold text-slate-700 dark:text-slate-200">
-                    <!-- Stock total: convierte lb→qq si aplica; tooltip muestra valor raw -->
-                    <div class="font-bold text-slate-900 dark:text-white"
-                         title="${stockTotal.toFixed(2)} ${prod.unidad_base}">
-                        ${formatearPeso(stockTotal, prod.unidad_base)}
-                    </div>
-                    <div class="flex items-center gap-1.5 flex-wrap mt-1 text-[10px]">
-                        <span class="px-2 py-0.5 rounded bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/20 font-mono font-bold" title="Stock en Bodega Central">
-                            🏢 Bodega: ${formatearPeso(stockBodega, prod.unidad_base)}
-                        </span>
-                        <span class="px-2 py-0.5 rounded ${stockPos > 0 ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20' : 'bg-slate-800 text-slate-400 border border-slate-700'} font-mono font-bold" title="Stock disponible para el POS">
-                            🛒 POS: ${formatearPeso(stockPos, prod.unidad_base)}
-                        </span>
-                    </div>
-                </td>
-                <td class="p-3.5 font-extrabold text-rose-600 dark:text-rose-400">
-                    Q${costoFormateado}
-                </td>
-                <td class="p-3.5 text-center">
-                    <div class="flex flex-wrap items-center justify-center gap-2">
-                        <button class="btn-abrir-presentaciones bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow transition inline-flex items-center gap-1"
-                                data-id="${prod.id}"
-                                data-nombre="${prod.nombre}"
-                                data-unidad="${prod.unidad_base || ''}">\n                            \u2699\ufe0f Presentaciones
-                        </button>
-                        <button class="btn-abrir-kardex bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow transition inline-flex items-center gap-1" data-id="${prod.id}" data-nombre="${prod.nombre}">
-                            📋 Lotes / Kardex
-                        </button>
-                        <button class="btn-editar-producto bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/40 text-xs font-bold px-3 py-1.5 rounded-xl transition" data-id="${prod.id}">
-                            ✏️ Editar
-                        </button>
-                        <button class="btn-eliminar-producto bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 text-xs font-bold px-3 py-1.5 rounded-xl transition" data-id="${prod.id}">
-                            🗑️ Eliminar
-                        </button>
-                    </div>
-                </td>
-            </tr>
-        `
-    })
-
-    tbody.innerHTML = tbodyHtml
-
-    tbody.querySelectorAll('.btn-abrir-presentaciones').forEach(btn => {
-        btn.addEventListener('click', () => {
-            abrirModalPresentaciones(
-                btn.getAttribute('data-id'),
-                btn.getAttribute('data-nombre'),
-                btn.getAttribute('data-unidad') || ''
-            )
-        })
-    })
-
-        tbody.querySelectorAll('.btn-editar-producto').forEach(btn => {
-            btn.addEventListener('click', () => editarProducto(productos.find(p => p.id === btn.getAttribute('data-id'))))
-        })
-        tbody.querySelectorAll('.btn-eliminar-producto').forEach(btn => {
-            btn.addEventListener('click', () => eliminarProducto(productos.find(p => p.id === btn.getAttribute('data-id'))))
         })
 
-        tbody.querySelectorAll('.btn-abrir-kardex').forEach(btn => {
-            btn.addEventListener('click', () => {
-                abrirModalKardex(btn.getAttribute('data-id'), btn.getAttribute('data-nombre'))
-            })
-        })
-    }
+        const selectCategoria = document.getElementById('filtro-categoria')
+        const elegida = selectCategoria.value
+        const categorias = [...new Set(filasInventario.map(f => f.prod.categoria || 'General'))].sort((a, b) => a.localeCompare(b, 'es'))
+        selectCategoria.innerHTML = '<option value="">Todas las categorías</option>' + categorias.map(c => `<option>${UI.esc(c)}</option>`).join('')
+        selectCategoria.value = categorias.includes(elegida) ? elegida : ''
+
+        pintarInventario()
     } catch (err) {
         console.error("Error cargando inventario:", err)
-        if (countBadge) countBadge.textContent = 'Error al cargar'
-        if (tbody) {
-            tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-red-500 font-semibold">Error al cargar productos: ${err.message || err}</td></tr>`
-        }
+        countBadge.textContent = 'Error al cargar'
+        tbody.innerHTML = UI.filaError(9, err.message || String(err))
     }
 }
+
+function normalizar(texto) {
+    return String(texto).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+}
+
+const ESTADOS = {
+    bajo: f => f.stock <= STOCK_BAJO,
+    agotado: f => f.stock <= 0,
+    'por-vencer': f => f.dias !== null && f.dias >= 0 && f.dias <= DIAS_POR_VENCER,
+    vencido: f => f.dias !== null && f.dias < 0,
+}
+
+function pintarInventario() {
+    const tbody = document.getElementById('tabla-productos')
+    const texto = normalizar(document.getElementById('filtro-texto').value.trim())
+    const categoria = document.getElementById('filtro-categoria').value
+    const estado = document.getElementById('filtro-estado').value
+    const filtrando = Boolean(texto || categoria || estado)
+
+    const filas = filasInventario.filter(f =>
+        (!texto || f.buscable.includes(texto))
+        && (!categoria || (f.prod.categoria || 'General') === categoria)
+        && (!estado || ESTADOS[estado](f)))
+
+    if (orden.campo) {
+        filas.sort((a, b) => {
+            const x = a[orden.campo]
+            const y = b[orden.campo]
+            if (x === null || y === null) return (x === null) - (y === null) // sin dato, al final
+            return (typeof x === 'string' ? x.localeCompare(y, 'es') : x - y) * orden.sentido
+        })
+    }
+
+    const total = filasInventario.length
+    document.getElementById('total-productos-count').textContent = filtrando ? `${filas.length} de ${total} productos` : `${total} productos`
+    document.getElementById('btn-limpiar-filtros').classList.toggle('hidden', !filtrando)
+
+    pagina = Math.min(pagina, Math.max(0, Math.ceil(filas.length / POR_PAGINA) - 1))
+    const desde = pagina * POR_PAGINA
+    const visibles = filas.slice(desde, desde + POR_PAGINA)
+    document.getElementById('paginacion').classList.toggle('hidden', filas.length <= POR_PAGINA)
+    document.getElementById('pagina-rango').textContent = `${desde + 1} a ${desde + visibles.length} de ${filas.length}`
+    document.getElementById('pagina-anterior').disabled = pagina === 0
+    document.getElementById('pagina-siguiente').disabled = desde + POR_PAGINA >= filas.length
+
+    if (filas.length === 0) {
+        tbody.innerHTML = filtrando
+            ? UI.filaVacia(9, 'Ningún producto coincide', 'Cambia la búsqueda o limpia los filtros.', 'buscar')
+            : UI.filaVacia(9, 'Todavía no hay productos', 'Crea el primero con «Nuevo producto».', 'producto')
+        return
+    }
+
+    tbody.innerHTML = visibles.map(filaProducto).join('')
+}
+
+function filaProducto(f) {
+    const { prod } = f
+    const nombre = UI.esc(prod.nombre)
+    // El desglose usa la misma unidad que el total, que pasa a quintales desde 100 libras.
+    const escala = /quintal/.test(formatearPeso(f.stock, prod.unidad_base)) ? 100 : 1
+    const imagen = prod.imagen_url
+        ? `<img src="${UI.esc(prod.imagen_url)}" alt="" loading="lazy">`
+        : UI.icono('producto')
+    const estado = f.stock <= 0
+        ? '<span class="badge badge-danger">Agotado</span>'
+        : f.stock <= STOCK_BAJO
+        ? '<span class="badge badge-warn">Baja</span>'
+        : '<span class="badge badge-ok">Disponible</span>'
+    const vence = f.vence === null
+        ? '<span class="text-ink-3">Sin fecha</span>'
+        : `${formatearFecha(f.vence)}${f.dias < 0
+            ? '<div class="text-sm font-medium text-danger">Vencido</div>'
+            : f.dias <= DIAS_POR_VENCER ? `<div class="text-sm font-medium text-warn">${f.dias === 0 ? 'Vence hoy' : `En ${f.dias} día${f.dias === 1 ? '' : 's'}`}</div>` : ''}`
+    const accion = (clase, icono, texto, extra = 'btn-ghost') =>
+        `<button type="button" class="${clase} btn ${extra} btn-icon btn-sm" data-id="${prod.id}" title="${texto}" aria-label="${texto}: ${nombre}">${UI.icono(icono)}</button>`
+
+    return `
+        <tr>
+            <td>
+                <div class="flex min-w-52 items-center gap-3">
+                    <span class="thumb">${imagen}</span>
+                    <div><div class="main">${nombre}</div><div class="sub">${prod.codigo_barras ? UI.esc(prod.codigo_barras) : 'Sin código'}</div><div class="sub categoria-junto">${UI.esc(prod.categoria || 'General')}</div></div>
+                </div>
+            </td>
+            <td class="col-categoria">${UI.esc(prod.categoria || 'General')}</td>
+            <td class="num" title="${f.stock.toFixed(2)} ${UI.esc(prod.unidad_base)}">
+                <div class="main">${UI.esc(formatearPeso(f.stock, prod.unidad_base).replace('.00 ', ' '))}</div>
+                <div class="sub">Venta ${UI.cantidad(f.stockPos / escala)}, bodega ${UI.cantidad(f.stockBodega / escala)}</div>
+            </td>
+            <td class="num"><div>${UI.dinero(f.costo)}</div><div class="sub">por ${UI.esc(prod.unidad_base)}</div></td>
+            <td class="num">${f.precio === null
+                ? '<span class="text-warn">Sin precio</span>'
+                : `<div class="main">${UI.dinero(f.precio)}</div><div class="sub">${UI.esc(f.presentacion)}${f.otras ? ` y ${f.otras} más` : ''}</div>`}</td>
+            <td class="num ${f.margen !== null && f.margen < 0 ? 'font-medium text-danger' : ''}">${f.margen === null ? '<span class="text-ink-3">—</span>' : `${f.margen.toFixed(1)}%`}</td>
+            <td class="whitespace-nowrap">${vence}</td>
+            <td>${estado}</td>
+            <td class="acts">
+                ${accion('btn-abrir-presentaciones', 'presentaciones', 'Presentaciones y precios')}${accion('btn-abrir-kardex', 'kardex', 'Lotes y movimientos')}${accion('btn-editar-producto', 'editar', 'Editar')}${accion('btn-eliminar-producto', 'eliminar', 'Eliminar', 'btn-danger-ghost')}
+            </td>
+        </tr>
+    `
+}
+
+document.getElementById('tabla-productos').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-id]')
+    const prod = btn && filasInventario.find(f => f.prod.id === btn.dataset.id)?.prod
+    if (!prod) return
+    if (btn.matches('.btn-abrir-presentaciones')) abrirModalPresentaciones(prod.id, prod.nombre, prod.unidad_base || '')
+    else if (btn.matches('.btn-abrir-kardex')) abrirModalKardex(prod.id, prod.nombre)
+    else if (btn.matches('.btn-editar-producto')) editarProducto(prod)
+    else if (btn.matches('.btn-eliminar-producto')) eliminarProducto(prod)
+})
+
+const alFiltrar = () => { pagina = 0; pintarInventario() }
+document.getElementById('filtro-texto').addEventListener('input', alFiltrar)
+document.getElementById('filtro-categoria').addEventListener('change', alFiltrar)
+document.getElementById('filtro-estado').addEventListener('change', alFiltrar)
+document.getElementById('btn-limpiar-filtros').addEventListener('click', () => {
+    ['filtro-texto', 'filtro-categoria', 'filtro-estado'].forEach(id => { document.getElementById(id).value = '' })
+    alFiltrar()
+    document.getElementById('filtro-texto').focus()
+})
+document.getElementById('pagina-anterior').addEventListener('click', () => { pagina--; pintarInventario(); scrollTo(0, 0) })
+document.getElementById('pagina-siguiente').addEventListener('click', () => { pagina++; pintarInventario(); scrollTo(0, 0) })
+document.querySelectorAll('[data-orden]').forEach(btn => btn.addEventListener('click', () => {
+    const campo = btn.dataset.orden
+    orden = { campo, sentido: orden.campo === campo ? -orden.sentido : 1 }
+    document.querySelectorAll('[data-orden]').forEach(b => b.parentElement.setAttribute('aria-sort', b !== btn ? 'none' : orden.sentido === 1 ? 'ascending' : 'descending'))
+    alFiltrar()
+}))
+
+// El Resumen enlaza aquí con un estado ya elegido (?estado=bajo).
+const estadoInicial = new URLSearchParams(location.search).get('estado')
+if (ESTADOS[estadoInicial]) document.getElementById('filtro-estado').value = estadoInicial
+
+document.getElementById('btn-logout')?.addEventListener('click', async () => {
+    await window.AuthGuard.cerrarSesion(supabase)
+    window.location.href = 'index.html'
+})
 
 // ----------------------------------------------------
 // EDITAR / ELIMINAR PRODUCTO (con PIN y motivo, ver edicion.js)
@@ -428,8 +496,8 @@ function editarProducto(prod) {
     const todos = [nombre, codigo, categoria, costo, unidad, iva, imagen]
 
     abrir({
-        titulo: '✏️ Editar producto',
-        resumen: `${prod.nombre}. El precio de venta se cambia en Presentaciones y las existencias en Kardex → Ajuste.`,
+        titulo: 'Editar producto',
+        resumen: `${prod.nombre}. El precio de venta se cambia en Presentaciones y las existencias en Kardex, Ajuste.`,
         cuerpo: rejilla(...todos.map(c => c.el)),
         faltantes: () => [
             ...(nombre.input.value.trim() ? [] : [{ texto: 'Escribir el nombre del producto', campo: nombre.input }]),
@@ -455,7 +523,7 @@ function editarProducto(prod) {
 function eliminarProducto(prod) {
     const stock = Number(prod.stock_base) || 0
     window.Edicion.abrir({
-        titulo: '🗑️ Eliminar producto',
+        titulo: 'Eliminar producto',
         resumen: `"${prod.nombre}" dejará de aparecer en inventario, compras y ventas. `
             + (stock > 0 ? `Las ${formatearPeso(stock, prod.unidad_base)} en existencia saldrán del inventario con este motivo. ` : '')
             + 'Sus ventas, compras y Kardex se conservan.',
@@ -471,6 +539,7 @@ function eliminarProducto(prod) {
 // ----------------------------------------------------
 let productoSeleccionadoId = null
 let productoUnidadBase = ''  // Unidad base del producto activo en el modal de presentaciones
+let presentacionesCambiaron = false
 const modalPres = document.getElementById('modal-presentaciones')
 const btnCerrarPres = document.getElementById('btn-cerrar-modal-pres')
 const btnCerrarPresX = document.getElementById('btn-cerrar-modal-pres-x')
@@ -504,12 +573,12 @@ function abrirModalPresentaciones(id, nombre, unidadBase) {
     const hintFactor = document.getElementById('pres-factor-hint')
     if (labelFactor) {
         labelFactor.textContent = productoUnidadBase
-            ? `Factor de conversión (¿Cuántas ${productoUnidadBase} contiene?)`
+            ? `¿Cuántas ${productoUnidadBase} contiene?`
             : 'Factor de conversión'
     }
     if (hintFactor) {
         if (productoUnidadBase) {
-            hintFactor.textContent = `Ej: si el producto es "Quintal" y la unidad base es "${productoUnidadBase}", ingresa 100. Si es la unidad base exacta, ingresa 1.`
+            hintFactor.textContent = `Ejemplo: un quintal con unidad base libra tiene factor 100. Si la presentación es 1 ${productoUnidadBase}, escribe 1.`
             hintFactor.classList.remove('hidden')
         } else {
             hintFactor.classList.add('hidden')
@@ -524,6 +593,9 @@ function cerrarModalPresentaciones() {
     modalPres.classList.add('hidden')
     productoSeleccionadoId = null
     formPresentacion.reset()
+    // La tabla muestra precio y margen: se actualiza si algo cambió.
+    if (presentacionesCambiaron) cargarInventario()
+    presentacionesCambiaron = false
 }
 
 btnCerrarPres?.addEventListener('click', cerrarModalPresentaciones)
@@ -572,7 +644,7 @@ document.addEventListener('keydown', (e) => {
 
 // Cargar Lotes del Producto
 async function cargarLotesDeProducto(productoId) {
-    tablaLotesProducto.innerHTML = '<tr><td colspan="5" class="p-3 text-center text-gray-400">Cargando lotes...</td></tr>'
+    tablaLotesProducto.innerHTML = UI.filasCarga(5, 2)
 
     try {
         const { data: lotes, error } = await supabase
@@ -586,7 +658,7 @@ async function cargarLotesDeProducto(productoId) {
         tablaLotesProducto.innerHTML = ''
 
         if (!lotes || lotes.length === 0) {
-            tablaLotesProducto.innerHTML = '<tr><td colspan="5" class="p-3 text-center text-gray-400 italic">No hay lotes registrados para este producto.</td></tr>'
+            tablaLotesProducto.innerHTML = UI.filaVacia(5, 'Este producto no tiene lotes', '', 'producto')
             return
         }
 
@@ -596,45 +668,45 @@ async function cargarLotesDeProducto(productoId) {
         lotes.forEach(lote => {
             const fechaVenc = new Date(lote.fecha_vencimiento)
             const esVencido = fechaVenc < hoy
-            const badgeEstado = esVencido 
-                ? '<span class="bg-red-100 text-red-800 text-[10px] font-bold px-2 py-0.5 rounded">⚠️ Vencido</span>'
+            const badgeEstado = esVencido
+                ? '<span class="badge badge-danger">Vencido</span>'
                 : Number(lote.stock_actual) > 0
-                ? '<span class="bg-green-100 text-green-800 text-[10px] font-bold px-2 py-0.5 rounded">✓ Activo FEFO</span>'
-                : '<span class="bg-gray-100 text-gray-600 text-[10px] font-medium px-2 py-0.5 rounded">Agotado</span>'
+                ? '<span class="badge badge-ok">Activo</span>'
+                : '<span class="badge badge-neutral">Agotado</span>'
 
             lotesHtml += `
-                <tr class="hover:bg-gray-50">
-                    <td class="p-3 font-mono font-bold text-gray-800">${lote.numero_lote}</td>
-                    <td class="p-3 font-medium text-gray-700">${lote.fecha_vencimiento}</td>
-                    <td class="p-3 font-medium text-gray-600">${lote.stock_inicial}</td>
-                    <td class="p-3 font-bold ${Number(lote.stock_actual) > 0 ? 'text-green-700' : 'text-gray-400'}">${lote.stock_actual}</td>
-                    <td class="p-3">${badgeEstado}</td>
+                <tr>
+                    <td class="main">${UI.esc(lote.numero_lote)}</td>
+                    <td>${formatearFecha(lote.fecha_vencimiento)}</td>
+                    <td class="num">${UI.cantidad(lote.stock_inicial)}</td>
+                    <td class="num main">${UI.cantidad(lote.stock_actual)}</td>
+                    <td>${badgeEstado}</td>
                 </tr>
             `
         })
         tablaLotesProducto.innerHTML = lotesHtml
     } catch (err) {
         console.error("Error al cargar lotes:", err)
-        tablaLotesProducto.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-red-500">Error: ${err.message}</td></tr>`
+        tablaLotesProducto.innerHTML = UI.filaError(5, err.message)
     }
 }
 
 const TIPOS_KARDEX = {
-    ENTRADA_COMPRA: ['+', '📥 ENTRADA COMPRA'],
-    AJUSTE_ENTRADA: ['+', '➕ AJUSTE ENTRADA'],
-    AJUSTE_POSITIVO: ['+', '➕ AJUSTE ENTRADA'],
-    TRASLADO_ENTRADA: ['+', '📦 TRASLADO ENTRADA'],
-    SALIDA_VENTA: ['-', '📤 SALIDA VENTA (FEFO)'],
-    TRASLADO_SALIDA: ['-', '📦 TRASLADO SALIDA'],
-    AJUSTE_SALIDA: ['-', '➖ AJUSTE SALIDA'],
-    AJUSTE_NEGATIVO: ['-', '➖ AJUSTE SALIDA'],
-    MERMA_VENCIDO: ['-', '⚠️ MERMA / VENCIDO'],
-    EDICION: ['', '✏️ EDICIÓN'],
+    ENTRADA_COMPRA: ['+', 'Entrada por compra'],
+    AJUSTE_ENTRADA: ['+', 'Ajuste de entrada'],
+    AJUSTE_POSITIVO: ['+', 'Ajuste de entrada'],
+    TRASLADO_ENTRADA: ['+', 'Traslado, entrada'],
+    SALIDA_VENTA: ['-', 'Salida por venta'],
+    TRASLADO_SALIDA: ['-', 'Traslado, salida'],
+    AJUSTE_SALIDA: ['-', 'Ajuste de salida'],
+    AJUSTE_NEGATIVO: ['-', 'Ajuste de salida'],
+    MERMA_VENCIDO: ['-', 'Merma o vencido'],
+    EDICION: ['', 'Edición'],
 }
 
 // Cargar Historial Kardex
 async function cargarKardexDeProducto(productoId) {
-    tablaMovimientosKardex.innerHTML = '<tr><td colspan="4" class="p-3 text-center text-gray-400">Cargando Kardex...</td></tr>'
+    tablaMovimientosKardex.innerHTML = UI.filasCarga(4, 3)
 
     try {
         const { data: movs, error } = await supabase
@@ -653,7 +725,7 @@ async function cargarKardexDeProducto(productoId) {
         tablaMovimientosKardex.innerHTML = ''
 
         if (!movs || movs.length === 0) {
-            tablaMovimientosKardex.innerHTML = '<tr><td colspan="4" class="p-3 text-center text-gray-400 italic">No hay movimientos registrados en Kardex.</td></tr>'
+            tablaMovimientosKardex.innerHTML = UI.filaVacia(4, 'Sin movimientos registrados', '', 'kardex')
             return
         }
 
@@ -661,33 +733,28 @@ async function cargarKardexDeProducto(productoId) {
         movs.forEach(m => {
             const fechaStr = new Date(m.created_at).toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' })
             const [signo, etiqueta] = TIPOS_KARDEX[m.tipo_movimiento] || ['', m.tipo_movimiento]
-            const color = signo === '+' ? 'text-green-700' : signo === '-' ? 'text-red-600' : 'text-slate-500 dark:text-slate-400'
-            const badgeTipo = `<span class="${color} font-bold">${etiqueta}</span>`
-                + (m.observaciones ? `<div class="mt-0.5 text-slate-500 dark:text-slate-400">${window.Edicion.escapar(m.observaciones)}</div>` : '')
-
+            const color = signo === '+' ? 'text-ok' : signo === '-' ? 'text-danger' : 'text-ink-3'
             const numLote = m.lotes?.numero_lote || '--'
 
             movsHtml += `
-                <tr class="hover:bg-gray-50">
-                    <td class="p-3 text-gray-500 font-mono">${fechaStr}</td>
-                    <td class="p-3">${badgeTipo}</td>
-                    <td class="p-3 font-mono font-medium text-gray-700">${numLote}</td>
-                    <td class="p-3 text-right font-extrabold ${color}">
-                        ${signo}${m.cantidad}
-                    </td>
+                <tr>
+                    <td class="whitespace-nowrap">${fechaStr}</td>
+                    <td><span class="main">${UI.esc(etiqueta)}</span>${m.observaciones ? `<div class="sub">${UI.esc(m.observaciones)}</div>` : ''}</td>
+                    <td class="whitespace-nowrap">${UI.esc(numLote)}</td>
+                    <td class="num font-medium ${color}">${signo}${m.cantidad}</td>
                 </tr>
             `
         })
         tablaMovimientosKardex.innerHTML = movsHtml
     } catch (err) {
         console.error("Error al cargar Kardex:", err)
-        tablaMovimientosKardex.innerHTML = `<tr><td colspan="4" class="p-3 text-center text-red-500">Error: ${err.message}</td></tr>`
+        tablaMovimientosKardex.innerHTML = UI.filaError(4, err.message)
     }
 }
 
 // Cargar presentaciones de un producto
 async function cargarPresentaciones(productoId) {
-    tablaPresentaciones.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-gray-500">Cargando presentaciones...</td></tr>'
+    tablaPresentaciones.innerHTML = UI.filasCarga(4, 2)
 
     const { data, error } = await supabase
         .from('presentaciones')
@@ -698,14 +765,14 @@ async function cargarPresentaciones(productoId) {
 
     if (error) {
         console.error("Error al cargar presentaciones:", error)
-        tablaPresentaciones.innerHTML = `<tr><td colspan="4" class="p-4 text-center text-red-500">Error: ${error.message}</td></tr>`
+        tablaPresentaciones.innerHTML = UI.filaError(4, error.message)
         return
     }
 
     tablaPresentaciones.innerHTML = ''
 
     if (!presentaciones || presentaciones.length === 0) {
-        tablaPresentaciones.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-gray-500 italic">No hay presentaciones registradas para este producto.</td></tr>'
+        tablaPresentaciones.innerHTML = UI.filaVacia(4, 'No hay presentaciones', 'Agrega una abajo para poder vender este producto.', 'presentaciones')
         return
     }
 
@@ -715,17 +782,13 @@ async function cargarPresentaciones(productoId) {
         const precioFormateado = precioNum.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
         presentacionesHtml += `
-            <tr class="border-b border-gray-100 hover:bg-gray-50 transition">
-                <td class="p-3 font-medium text-gray-800">${pres.nombre_presentacion}</td>
-                <td class="p-3 font-mono text-gray-600">${pres.factor_conversion}</td>
-                <td class="p-3 font-bold text-green-700">Q${precioFormateado}</td>
-                <td class="p-3 text-center">
-                    <button class="btn-editar-pres bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold px-2.5 py-1 rounded transition" data-id="${pres.id}">
-                        ✏️ Editar
-                    </button>
-                    <button class="btn-eliminar-pres bg-red-100 hover:bg-red-200 text-red-700 text-xs font-semibold px-2.5 py-1 rounded transition inline-flex items-center gap-1" data-id="${pres.id}">
-                        🗑️ Eliminar
-                    </button>
+            <tr>
+                <td class="main">${UI.esc(pres.nombre_presentacion)}</td>
+                <td class="num">${pres.factor_conversion}</td>
+                <td class="num main">Q${precioFormateado}</td>
+                <td class="acts">
+                    <button type="button" class="btn-editar-pres btn btn-ghost btn-icon btn-sm" data-id="${pres.id}" title="Editar" aria-label="Editar ${UI.esc(pres.nombre_presentacion)}">${UI.icono('editar')}</button>
+                    <button type="button" class="btn-eliminar-pres btn btn-danger-ghost btn-icon btn-sm" data-id="${pres.id}" title="Eliminar" aria-label="Eliminar ${UI.esc(pres.nombre_presentacion)}">${UI.icono('eliminar')}</button>
                 </td>
             </tr>
         `
@@ -775,6 +838,7 @@ formPresentacion?.addEventListener('submit', async (e) => {
 
         if (error) throw error
 
+        presentacionesCambiaron = true
         formPresentacion.reset()
         await cargarPresentaciones(productoSeleccionadoId)
     } catch (err) {
@@ -795,8 +859,8 @@ function editarPresentacion(pres) {
     const todos = [nombre, precio, factor]
 
     abrir({
-        titulo: '✏️ Editar presentación',
-        resumen: `${presProductoNombre.textContent} — ${pres.nombre_presentacion}`,
+        titulo: 'Editar presentación',
+        resumen: `${presProductoNombre.textContent}: ${pres.nombre_presentacion}`,
         cuerpo: rejilla(...todos.map(c => c.el)),
         faltantes: () => [
             ...(nombre.input.value.trim() ? [] : [{ texto: 'Escribir el nombre de la presentación', campo: nombre.input }]),
@@ -811,7 +875,7 @@ function editarPresentacion(pres) {
             if (factor.cambio()) cambios.factor = numero(factor.input)
             return supabase.rpc('editar_presentacion', { p_presentacion_id: pres.id, p_cambios: cambios, p_pin: pin, p_motivo: motivo })
         },
-        alGuardar: () => cargarPresentaciones(productoId)
+        alGuardar: () => { presentacionesCambiaron = true; return cargarPresentaciones(productoId) }
     })
 }
 
@@ -820,13 +884,13 @@ function editarPresentacion(pres) {
 function eliminarPresentacion(pres, cuantas) {
     const productoId = productoSeleccionadoId
     window.Edicion.abrir({
-        titulo: '🗑️ Eliminar presentación',
+        titulo: 'Eliminar presentación',
         resumen: `"${pres.nombre_presentacion}" dejará de venderse.`
             + (cuantas === 1 ? ' Es la única: el producto no aparecerá en ventas hasta que agregues otra.' : ''),
         textoGuardar: 'Eliminar presentación',
         peligro: true,
         guardar: ({ pin, motivo }) => supabase.rpc('eliminar_presentacion', { p_presentacion_id: pres.id, p_pin: pin, p_motivo: motivo }),
-        alGuardar: () => cargarPresentaciones(productoId)
+        alGuardar: () => { presentacionesCambiaron = true; return cargarPresentaciones(productoId) }
     })
 }
 
@@ -939,9 +1003,9 @@ async function cargarProductosTraslado() {
     }
 
     productosTrasladoCache = (data || []).filter(p => p.activo !== false)
-    let optionsHtml = '<option value="">-- Seleccionar producto --</option>'
+    let optionsHtml = '<option value="">Elige un producto</option>'
     productosTrasladoCache.forEach(p => {
-        optionsHtml += `<option value="${p.id}">${p.nombre} (${p.unidad_base})</option>`
+        optionsHtml += `<option value="${p.id}">${UI.esc(p.nombre)} (${UI.esc(p.unidad_base)})</option>`
     })
     selectProductoTraslado.innerHTML = optionsHtml
 }
@@ -957,10 +1021,10 @@ selectProductoTraslado?.addEventListener('change', async (e) => {
 
     if (selectPresTraslado) {
         const prodObj = productosTrasladoCache.find(p => p.id === prodId)
-        let optionsHtml = `<option value="1">Unidad Base (${prodObj?.unidad_base || 'unidad'}) x1</option>`
+        let optionsHtml = `<option value="1">Unidad base (${UI.esc(prodObj?.unidad_base || 'unidad')})</option>`
         if (presentaciones) {
             presentaciones.filter(pres => pres.usable_en_venta !== false).forEach(pres => {
-                optionsHtml += `<option value="${pres.factor_conversion}">${pres.nombre_presentacion} (x${pres.factor_conversion})</option>`
+                optionsHtml += `<option value="${pres.factor_conversion}">${UI.esc(pres.nombre_presentacion)} (x${pres.factor_conversion})</option>`
             })
         }
         selectPresTraslado.innerHTML = optionsHtml
@@ -1064,7 +1128,7 @@ async function cargarLotesOrigen(productoId) {
         // Lote General (fallback): value expl\u00edcito no vac\u00edo para superar validaci\u00f3n HTML5 required
         const esGeneral  = l.lote_id === null
         const optionValue = esGeneral ? 'LOTE_GENERAL' : l.lote_id
-        const labelExtra  = esGeneral ? ' \u26a0\ufe0f Lote General (sin lote registrado)' : ''
+        const labelExtra  = esGeneral ? ' (sin lote registrado)' : ''
 
         const opt = document.createElement('option')
         opt.value       = optionValue
@@ -1107,17 +1171,20 @@ formTraslado?.addEventListener('submit', async (e) => {
     console.log('[Traslado] submit →', { origenId, destinoId, prodId, loteIdRaw, loteId, cant, factor })
 
     if (origenId === destinoId) {
-        alert("⚠️ La ubicación de origen y destino no pueden ser iguales.")
+        UI.aviso("El origen y el destino deben ser distintos.", "error")
         return
     }
 
     const cantidadBaseTotal = Math.round((cant * factor) * 1000) / 1000
 
     if (cantidadBaseTotal <= 0) {
-        alert("⚠️ Ingrese una cantidad a trasladar válida.")
+        UI.aviso("Escribe una cantidad mayor a 0.", "error")
         return
     }
 
+    // Evita registrar dos veces el mismo traslado con un doble clic.
+    const btnTrasladar = document.getElementById('btn-ejecutar-traslado')
+    btnTrasladar.disabled = true
     try {
         const { data: { session } } = await supabase.auth.getSession()
 
@@ -1132,18 +1199,20 @@ formTraslado?.addEventListener('submit', async (e) => {
 
         if (error) throw error
 
-        alert("✅ Traslado atómico completado con éxito.")
+        UI.aviso("Traslado completado.")
         cerrarModalTraslado()
         cargarInventario()
     } catch (err) {
         console.error("Error al ejecutar traslado:", err)
         alert("Error al ejecutar traslado: " + (err.message || err))
+    } finally {
+        btnTrasladar.disabled = false
     }
 })
 
 async function cargarHistorialTraslados() {
     if (!tablaHistorialTraslados) return
-    tablaHistorialTraslados.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-slate-400">Cargando historial de traslados...</td></tr>'
+    tablaHistorialTraslados.innerHTML = UI.filasCarga(7)
 
     const { data: traslados, error } = await supabase
         .from('movimientos_inventario')
@@ -1158,14 +1227,14 @@ async function cargarHistorialTraslados() {
 
     if (error) {
         console.error("Error al cargar historial de traslados:", error)
-        tablaHistorialTraslados.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-red-500">Error: ${error.message}</td></tr>`
+        tablaHistorialTraslados.innerHTML = UI.filaError(7, error.message)
         return
     }
 
     tablaHistorialTraslados.innerHTML = ''
 
     if (!traslados || traslados.length === 0) {
-        tablaHistorialTraslados.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-slate-400 italic">No se han registrado traslados entre ubicaciones.</td></tr>'
+        tablaHistorialTraslados.innerHTML = UI.filaVacia(7, 'Sin traslados todavía', 'Los que hagas entre Bodega Central y Área de Venta aparecerán aquí.', 'traslado')
         return
     }
 
@@ -1191,17 +1260,14 @@ async function cargarHistorialTraslados() {
         const cantFmt = Number(t.cantidad).toFixed(2)
 
         trasladosHtml += `
-            <tr class="hover:bg-slate-800/40 transition border-b border-slate-800/60">
-                <td class="p-3 text-slate-400 font-mono">${fechaStr}</td>
-                <td class="p-3 font-bold text-white">${t.productos?.nombre || '--'}</td>
-                <td class="p-3 font-mono text-emerald-400 font-medium">${t.lotes?.numero_lote || '--'}</td>
-                <td class="p-3 font-semibold text-slate-300">
-                    <span class="text-amber-400">${origenNombre}</span> ➔ <span class="text-emerald-400">${destinoNombre}</span>
-                </td>
-                <td class="p-3 text-right font-extrabold text-emerald-400 font-mono">
-                    -${cantFmt} ${t.productos?.unidad_base || ''}
-                </td>
-                <td class="p-3 text-center text-slate-400">Administración</td>
+            <tr>
+                <td class="whitespace-nowrap">${fechaStr}</td>
+                <td class="main">${UI.esc(t.productos?.nombre || '--')}</td>
+                <td>${UI.esc(t.lotes?.numero_lote || '--')}</td>
+                <td>${UI.esc(origenNombre)}</td>
+                <td>${UI.esc(destinoNombre)}</td>
+                <td class="num main">${cantFmt} <span class="sub">${UI.esc(t.productos?.unidad_base || '')}</span></td>
+                <td>Administración</td>
             </tr>
         `
     })

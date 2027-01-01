@@ -45,18 +45,7 @@ async function cargarEmpleados() {
     const countEl = document.getElementById('empleados-count')
 
     if (tablaEl) {
-        tablaEl.innerHTML = `
-            <tr>
-                <td colspan="5" class="text-center py-12 text-slate-400">
-                    <div class="inline-flex items-center gap-2">
-                        <svg class="animate-spin h-4 w-4 text-emerald-400" viewBox="0 0 24 24" fill="none">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                        </svg>
-                        <span>Cargando directorio de personal...</span>
-                    </div>
-                </td>
-            </tr>`
+        tablaEl.innerHTML = UI.filasCarga(5, 4)
     }
 
     try {
@@ -78,12 +67,7 @@ async function cargarEmpleados() {
     } catch (err) {
         console.error("Error al cargar empleados:", err)
         if (tablaEl) {
-            tablaEl.innerHTML = `
-                <tr>
-                    <td colspan="5" class="text-center py-12 text-rose-400 font-medium">
-                        ⚠️ Error al obtener personal: ${err.message}
-                    </td>
-                </tr>`
+            tablaEl.innerHTML = UI.filaError(5, UI.esc(err.message))
         }
     }
 }
@@ -106,54 +90,29 @@ function renderTablaEmpleados(lista) {
     }
 
     if (filtrados.length === 0) {
-        tablaEl.innerHTML = `
-            <tr>
-                <td colspan="5" class="text-center py-12 text-slate-400">
-                    No se encontraron empleados registrados.
-                </td>
-            </tr>`
+        tablaEl.innerHTML = searchVal
+            ? UI.filaVacia(5, 'Sin coincidencias', 'Prueba con otro nombre, correo o rol.', 'buscar')
+            : UI.filaVacia(5, 'Sin empleados registrados', '', 'empleados')
         return
     }
 
     tablaEl.innerHTML = filtrados.map(emp => {
-        const correo = emp.correo || emp.email || (emp.id === sessionUsuario?.id ? sessionUsuario.email : 'N/A')
-        const nombre = emp.nombre_completo || 'Sin Nombre'
-        const rol = emp.rol || 'vendedor'
+        const correo = emp.correo || emp.email || (emp.id === sessionUsuario?.id ? sessionUsuario.email : '')
+        const nombre = emp.nombre_completo || 'Sin nombre'
         const pin = emp.pin_autorizacion || ''
 
-        // Badge de Rol (Admin = Green, Vendedor = Blue)
-        const rolBadge = rol === 'admin'
-            ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">Admin</span>`
-            : `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-blue-500/20 text-blue-400 border border-blue-500/30">Vendedor</span>`
-
         return `
-            <tr class="glass-panel glass-panel-hover rounded-2xl transition-all duration-200 shadow-sm text-slate-200 group">
-                <td class="py-4 pl-6 font-mono text-slate-300">
-                    ${correo}
-                </td>
-                <td class="py-4 font-bold text-slate-800 dark:text-white">
-                    ${nombre}
-                </td>
-                <td class="py-4 text-center">
-                    ${rolBadge}
-                </td>
-                <td class="py-4 text-center">
-                    <div class="inline-flex items-center justify-center gap-2">
-                        <span class="pin-text font-mono font-bold tracking-widest text-slate-300" data-pin="${pin}">
-                            ••••
-                        </span>
-                        <button type="button" class="btn-toggle-pin text-slate-400 hover:text-emerald-400 transition text-xs p-1" title="Ver / Ocultar PIN">
-                            👁️
-                        </button>
+            <tr>
+                <td class="main">${UI.esc(nombre)}</td>
+                <td>${correo ? UI.esc(correo) : '<span class="text-ink-3">No disponible</span>'}</td>
+                <td>${emp.rol === 'admin' ? '<span class="badge badge-ok">Administrador</span>' : '<span class="badge badge-neutral">Vendedor</span>'}</td>
+                <td>
+                    <div class="flex items-center gap-1">
+                        <span class="pin-text min-w-[4.5rem] font-medium" data-pin="${UI.esc(pin)}">••••</span>
+                        <button type="button" class="btn-toggle-pin btn btn-ghost btn-icon btn-sm" aria-label="Ver PIN de ${UI.esc(nombre)}" aria-pressed="false">${UI.icono('ver')}</button>
                     </div>
                 </td>
-                <td class="py-4 pr-6 text-right">
-                    <button type="button" 
-                            data-id="${emp.id}" 
-                            class="btn-editar-empleado px-3 py-1.5 rounded-xl bg-forest-950 hover:bg-emerald-500/20 border border-emerald-500/20 text-emerald-400 hover:text-emerald-300 font-bold text-xs transition inline-flex items-center gap-1 shadow-sm">
-                        <span>✏️ Editar</span>
-                    </button>
-                </td>
+                <td class="acts"><button type="button" data-id="${emp.id}" class="btn-editar-empleado btn btn-secondary btn-sm">Editar</button></td>
             </tr>`
     }).join('')
 
@@ -165,13 +124,10 @@ function renderTablaEmpleados(lista) {
             if (!pinSpan) return
 
             const actualPin = pinSpan.getAttribute('data-pin') || ''
-            if (pinSpan.textContent.trim() === '••••') {
-                pinSpan.textContent = actualPin ? actualPin : '(Sin PIN)'
-                e.currentTarget.textContent = '🙈'
-            } else {
-                pinSpan.textContent = '••••'
-                e.currentTarget.textContent = '👁️'
-            }
+            const mostrar = pinSpan.textContent.trim() === '••••'
+            pinSpan.textContent = mostrar ? (actualPin || 'Sin PIN') : '••••'
+            e.currentTarget.innerHTML = UI.icono(mostrar ? 'ocultar' : 'ver')
+            e.currentTarget.setAttribute('aria-pressed', String(mostrar))
         })
     })
 
@@ -198,7 +154,7 @@ function abrirModalEditarEmpleado(perfilId) {
 
     if (inputId) inputId.value = emp.id
     if (inputCorreoDisp) {
-        inputCorreoDisp.value = emp.correo || emp.email || (emp.id === sessionUsuario?.id ? sessionUsuario.email : 'N/A')
+        inputCorreoDisp.value = emp.correo || emp.email || (emp.id === sessionUsuario?.id ? sessionUsuario.email : 'No disponible')
     }
     if (inputNombre) inputNombre.value = emp.nombre_completo || ''
     if (selectRol) selectRol.value = emp.rol || 'vendedor'
@@ -229,24 +185,24 @@ async function guardarCambiosEmpleado(e) {
     const pinAutorizacion = document.getElementById('pin_autorizacion')?.value.trim()
 
     if (!perfilId) {
-        mostrarToast("No se seleccionó un perfil válido.", "error")
+        UI.aviso("No se seleccionó un perfil válido.", "error")
         return
     }
 
     if (!nombreCompleto) {
-        mostrarToast("El nombre completo es requerido.", "error")
+        UI.aviso("El nombre completo es requerido.", "error")
         return
     }
 
     if (pinAutorizacion && !/^\d{1,4}$/.test(pinAutorizacion)) {
-        mostrarToast("El PIN de autorización debe tener máximo 4 dígitos numéricos.", "error")
+        UI.aviso("El PIN de autorización debe tener máximo 4 dígitos numéricos.", "error")
         return
     }
 
     const btnSubmit = document.getElementById('btn-guardar-empleado')
     if (btnSubmit) {
         btnSubmit.disabled = true
-        btnSubmit.textContent = 'Guardando...'
+        btnSubmit.textContent = 'Guardando…'
     }
 
     try {
@@ -261,51 +217,22 @@ async function guardarCambiosEmpleado(e) {
 
         if (error) throw error
 
-        mostrarToast("¡Permisos y datos actualizados correctamente!", "success")
+        UI.aviso('Cambios guardados.')
         cerrarModalEmpleado()
         await cargarEmpleados()
 
     } catch (err) {
         console.error("Error al actualizar perfil:", err)
-        mostrarToast(`Error al guardar: ${err.message}`, "error")
+        UI.aviso(`Error al guardar: ${err.message}`, "error")
     } finally {
         if (btnSubmit) {
             btnSubmit.disabled = false
-            btnSubmit.textContent = 'Guardar Cambios'
+            btnSubmit.textContent = 'Guardar cambios'
         }
     }
 }
 
-// 7. Notificación Toast
-function mostrarToast(mensaje, tipo = 'success') {
-    let container = document.getElementById('toast-container')
-    if (!container) {
-        container = document.createElement('div')
-        container.id = 'toast-container'
-        container.className = 'fixed bottom-6 right-6 z-50 flex flex-col gap-2 pointer-events-none'
-        document.body.appendChild(container)
-    }
-
-    const toast = document.createElement('div')
-    toast.className = `pointer-events-auto px-4 py-3 rounded-2xl text-xs font-extrabold text-white shadow-2xl flex items-center gap-2 border transition-all duration-300 transform translate-y-4 opacity-0 ${
-        tipo === 'success' 
-            ? 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200 shadow-emerald-950/60' 
-            : 'bg-rose-950/90 border-rose-500/50 text-rose-200 shadow-rose-950/60'
-    }`
-    toast.innerHTML = `<span>${tipo === 'success' ? '✅' : '⚠️'}</span><span>${mensaje}</span>`
-    container.appendChild(toast)
-
-    requestAnimationFrame(() => {
-        toast.classList.remove('translate-y-4', 'opacity-0')
-    })
-
-    setTimeout(() => {
-        toast.classList.add('translate-y-4', 'opacity-0')
-        setTimeout(() => toast.remove(), 300)
-    }, 3200)
-}
-
-// 8. Event Listeners de la interfaz
+// 7. Event Listeners de la interfaz
 document.addEventListener('DOMContentLoaded', () => {
     // Validar acceso inicial
     validarAccesoAdmin()

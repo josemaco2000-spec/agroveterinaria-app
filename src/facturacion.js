@@ -28,7 +28,7 @@ async function validarAccesoAdmin() {
 // 2. Cargar Registro General de Ventas
 async function cargarVentas() {
     const tbody = document.getElementById('tabla-ventas')
-    tbody.innerHTML = '<tr><td colspan="6" class="p-6 text-center text-gray-500">Cargando registro de ventas...</td></tr>'
+    tbody.innerHTML = UI.filasCarga(6)
 
     try {
         const { data, error } = await supabase
@@ -44,7 +44,7 @@ async function cargarVentas() {
 
     } catch (err) {
         console.error("Error al cargar ventas:", err)
-        tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-red-500 font-semibold">Error al cargar ventas: ${err.message}</td></tr>`
+        tbody.innerHTML = UI.filaError(6, UI.esc(err.message))
     }
 }
 
@@ -57,11 +57,11 @@ function actualizarMetricas() {
     const totalPendienteMonto = pendientes.reduce((sum, v) => sum + Number(v.total || 0), 0)
     const totalFacturadasMonto = facturadas.reduce((sum, v) => sum + Number(v.total || 0), 0)
 
-    document.getElementById('stat-pendientes-monto').textContent = `Q${totalPendienteMonto.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-    document.getElementById('stat-pendientes-count').textContent = `${pendientes.length} ventas pendientes de facturar`
+    document.getElementById('stat-pendientes-monto').textContent = UI.dinero(totalPendienteMonto)
+    document.getElementById('stat-pendientes-count').textContent = `${pendientes.length} ${pendientes.length === 1 ? 'venta' : 'ventas'} por facturar`
 
-    document.getElementById('stat-facturadas-monto').textContent = `Q${totalFacturadasMonto.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-    document.getElementById('stat-facturadas-count').textContent = `${facturadas.length} ventas facturadas manualmente`
+    document.getElementById('stat-facturadas-monto').textContent = UI.dinero(totalFacturadasMonto)
+    document.getElementById('stat-facturadas-count').textContent = `${facturadas.length} ${facturadas.length === 1 ? 'venta' : 'ventas'} con factura física`
 }
 
 // 4. Renderizar Tabla según Pestaña y Búsqueda
@@ -87,20 +87,11 @@ function renderTabla() {
     tbody.innerHTML = ''
 
     if (listaFiltrada.length === 0) {
-        const msg = estadoFiltroTab === 'pendiente' 
-            ? 'No hay ventas pendientes por facturar.' 
-            : 'No hay ventas facturadas registradas.'
-        tbody.innerHTML = `
-            <tr>
-                <td colspan="6" class="p-0">
-                    <div class="py-12 px-6 rounded-3xl bg-forest-950/40 border border-dashed border-emerald-500/20 text-center flex flex-col items-center justify-center my-2">
-                        <svg class="w-16 h-16 text-slate-400 dark:text-slate-500 mb-3 stroke-[1.2]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
-                        </svg>
-                        <p class="text-xs text-slate-400 dark:text-slate-500 font-medium">${msg}</p>
-                    </div>
-                </td>
-            </tr>`
+        tbody.innerHTML = query
+            ? UI.filaVacia(6, 'Sin coincidencias', 'Revisa también la otra pestaña.', 'buscar')
+            : estadoFiltroTab === 'pendiente'
+                ? UI.filaVacia(6, 'Todo está facturado', 'Las ventas nuevas aparecen aquí hasta registrar su factura.', 'listo')
+                : UI.filaVacia(6, 'Sin ventas facturadas', 'Registra el número de factura desde la pestaña Pendientes.', 'factura')
         return
     }
 
@@ -117,40 +108,28 @@ function renderTabla() {
 
         const esPendiente = venta.estado_factura === 'pendiente'
         const badgeEstado = venta.anulada_en
-            ? '<span class="inline-block bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 text-xs px-2.5 py-1 rounded-full font-bold">✕ Anulada</span>'
+            ? '<span class="badge badge-danger">Anulada</span>'
             : esPendiente
-            ? '<span class="inline-block bg-amber-500/10 text-amber-600 dark:text-amber-300 border border-amber-500/20 text-xs px-2.5 py-1 rounded-full font-bold">⏳ Pendiente</span>'
-            : '<span class="inline-block bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/20 text-xs px-2.5 py-1 rounded-full font-bold">✓ Facturada</span>'
-
-        const numFacturaDisplay = venta.numero_factura_fisica
-            ? `<span class="font-mono font-bold text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700">📄 ${venta.numero_factura_fisica}</span>`
-            : '<span class="text-xs text-slate-400 dark:text-slate-500 italic">Sin registrar</span>'
+            ? '<span class="badge badge-warn">Pendiente</span>'
+            : '<span class="badge badge-ok">Facturada</span>'
 
         const botonFacturar = esPendiente && !venta.anulada_en
-            ? `<button class="btn-abrir-facturar bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow transition inline-flex items-center gap-1" data-id="${venta.id}" data-total="${totalFormateado}">
-                📝 Registrar Factura
-               </button>`
+            ? `<button type="button" class="btn-abrir-facturar btn btn-secondary btn-sm" data-id="${venta.id}" data-total="${totalFormateado}">Facturar</button>`
             : ''
-        const botonEditar = venta.anulada_en ? '' : `
-            <button class="btn-editar-venta bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/40 text-xs font-bold px-3 py-1.5 rounded-xl transition" data-id="${venta.id}">
-                ✏️ Editar
-            </button>`
+        const botonEditar = venta.anulada_en ? ''
+            : `<button type="button" class="btn-editar-venta btn btn-ghost btn-sm" data-id="${venta.id}">Editar</button>`
 
         tbodyHtml += `
-            <tr class="glass-panel glass-panel-hover rounded-2xl transition-all duration-200 shadow-sm text-slate-800 dark:text-slate-200 group">
-                <td class="p-3.5 pl-6 font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">#${shortId}</td>
-                <td class="p-3.5 text-xs font-medium text-slate-700 dark:text-slate-300">${fechaFormat}</td>
-                <td class="p-3.5 font-extrabold text-amber-600 dark:text-amber-400">Q${totalFormateado}</td>
-                <td class="p-3.5">${badgeEstado}</td>
-                <td class="p-3.5">${numFacturaDisplay}</td>
-                <td class="p-3.5 text-center">
-                    <div class="flex items-center justify-center gap-2">
-                        <button class="btn-ver-detalle bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-300 border border-blue-500/20 text-xs font-bold px-3 py-1.5 rounded-xl transition inline-flex items-center gap-1" data-id="${venta.id}">
-                            👁️ Detalle
-                        </button>
-                        ${botonFacturar}
-                        ${botonEditar}
-                    </div>
+            <tr class="${venta.anulada_en ? 'is-void' : ''}">
+                <td class="main">#${shortId}</td>
+                <td class="whitespace-nowrap">${fechaFormat}</td>
+                <td>${badgeEstado}</td>
+                <td>${venta.numero_factura_fisica ? UI.esc(venta.numero_factura_fisica) : '<span class="text-ink-3">Sin registrar</span>'}</td>
+                <td class="num main">Q${totalFormateado}</td>
+                <td class="acts">
+                    <button type="button" class="btn-ver-detalle btn btn-ghost btn-sm" data-id="${venta.id}">Detalle</button>
+                    ${botonEditar}
+                    ${botonFacturar}
                 </td>
             </tr>
         `
@@ -183,19 +162,17 @@ function renderTabla() {
 const tabPendientes = document.getElementById('tab-pendientes')
 const tabFacturadas = document.getElementById('tab-facturadas')
 
-tabPendientes?.addEventListener('click', () => {
-    estadoFiltroTab = 'pendiente'
-    tabPendientes.className = 'px-5 py-2 rounded-lg text-sm font-bold transition bg-white text-gray-800 shadow-sm'
-    tabFacturadas.className = 'px-5 py-2 rounded-lg text-sm font-semibold transition text-gray-500 hover:text-gray-800'
+function elegirPestana(estado) {
+    estadoFiltroTab = estado
+    ;[[tabPendientes, 'pendiente'], [tabFacturadas, 'facturada_manual']].forEach(([tab, valor]) => {
+        tab.classList.toggle('is-active', valor === estado)
+        tab.setAttribute('aria-selected', String(valor === estado))
+    })
     renderTabla()
-})
+}
 
-tabFacturadas?.addEventListener('click', () => {
-    estadoFiltroTab = 'facturada_manual'
-    tabFacturadas.className = 'px-5 py-2 rounded-lg text-sm font-bold transition bg-white text-gray-800 shadow-sm'
-    tabPendientes.className = 'px-5 py-2 rounded-lg text-sm font-semibold transition text-gray-500 hover:text-gray-800'
-    renderTabla()
-})
+tabPendientes?.addEventListener('click', () => elegirPestana('pendiente'))
+tabFacturadas?.addEventListener('click', () => elegirPestana('facturada_manual'))
 
 // Buscador en vivo
 document.getElementById('input-busqueda')?.addEventListener('input', renderTabla)
@@ -240,7 +217,7 @@ document.getElementById('form-factura')?.addEventListener('submit', async (e) =>
 
     const btnGuardar = document.getElementById('btn-guardar-factura')
     const textoOrig = btnGuardar.textContent
-    btnGuardar.textContent = 'Guardando...'
+    btnGuardar.textContent = 'Guardando…'
     btnGuardar.disabled = true
 
     try {
@@ -254,7 +231,7 @@ document.getElementById('form-factura')?.addEventListener('submit', async (e) =>
 
         if (error) throw error
 
-        alert(`¡Factura física "${numFactura}" registrada con éxito!`)
+        UI.aviso(`Factura ${numFactura} registrada.`)
         cerrarModalFacturar()
         await cargarVentas()
 
@@ -282,7 +259,7 @@ async function abrirModalDetalle(ventaId) {
 
     document.getElementById('detalle-venta-id').textContent = `ID: ${venta.id}`
     document.getElementById('detalle-fecha').textContent = fechaStr
-    document.getElementById('detalle-estado').textContent = venta.anulada_en ? '✕ Anulada' : venta.estado_factura === 'pendiente' ? '⏳ Pendiente' : '✓ Facturada'
+    document.getElementById('detalle-estado').textContent = venta.anulada_en ? 'Anulada' : venta.estado_factura === 'pendiente' ? 'Pendiente de facturar' : 'Facturada'
     document.getElementById('detalle-factura-num').textContent = venta.numero_factura_fisica || 'Sin registrar'
     document.getElementById('detalle-total').textContent = `Q${totalNum.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -303,7 +280,7 @@ modalDetalle?.addEventListener('click', (e) => {
 
 async function cargarDetalleItems(ventaId) {
     const tbody = document.getElementById('tabla-detalle-items')
-    tbody.innerHTML = '<tr><td colspan="3" class="p-4 text-center text-gray-500">Cargando productos del ticket...</td></tr>'
+    tbody.innerHTML = UI.filasCarga(3, 3)
 
     try {
         const { data: detalles, error } = await supabase
@@ -324,7 +301,7 @@ async function cargarDetalleItems(ventaId) {
         tbody.innerHTML = ''
 
         if (!detalles || detalles.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="3" class="p-4 text-center text-gray-400 italic">No hay ítems registrados en esta venta.</td></tr>'
+            tbody.innerHTML = UI.filaVacia(3, 'Esta venta no tiene productos', '', 'producto')
             return
         }
 
@@ -333,17 +310,11 @@ async function cargarDetalleItems(ventaId) {
             const pres = item.presentaciones
             const prodNombre = pres?.productos?.nombre || 'Producto'
             const presNombre = pres?.nombre_presentacion || 'Presentación'
-            const subtotalNum = Number(item.subtotal) || 0
-            const subtotalFormateado = subtotalNum.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-
             detallesHtml += `
-                <tr class="border-b border-gray-100 hover:bg-gray-50">
-                    <td class="p-3">
-                        <div class="font-bold text-gray-800 text-xs">${prodNombre}</div>
-                        <div class="text-xs text-green-700 font-semibold">${presNombre}</div>
-                    </td>
-                    <td class="p-3 text-center font-bold text-gray-700">${item.cantidad}</td>
-                    <td class="p-3 text-right font-extrabold text-gray-900">Q${subtotalFormateado}</td>
+                <tr>
+                    <td><div class="main">${UI.esc(prodNombre)}</div><div class="sub">${UI.esc(presNombre)}</div></td>
+                    <td class="num">${item.cantidad}</td>
+                    <td class="num main">${UI.dinero(item.subtotal)}</td>
                 </tr>
             `
         })
@@ -351,7 +322,7 @@ async function cargarDetalleItems(ventaId) {
 
     } catch (err) {
         console.error("Error al cargar detalle del ticket:", err)
-        tbody.innerHTML = `<tr><td colspan="3" class="p-4 text-center text-red-500">Error: ${err.message}</td></tr>`
+        tbody.innerHTML = UI.filaError(3, UI.esc(err.message))
     }
 }
 
@@ -380,7 +351,7 @@ async function editarVenta(venta) {
 
     const lineas = (detalle.data || []).filter(d => Number(d.cantidad) > 0).map(d => ({
         d,
-        nombre: `${d.presentaciones?.productos?.nombre || 'Producto'} — ${d.presentaciones?.nombre_presentacion || ''}`,
+        nombre: [d.presentaciones?.productos?.nombre || 'Producto', d.presentaciones?.nombre_presentacion].filter(Boolean).join(', '),
         cantidad: campo({ etiqueta: 'Cantidad', tipo: 'number', valor: Number(d.cantidad), min: 0, step: 'any' }),
         precio: campo({ etiqueta: 'Precio cobrado c/u (Q)', tipo: 'number', valor: (Number(d.subtotal) / Number(d.cantidad)).toFixed(2), min: 0, step: '0.01' })
     }))
@@ -394,16 +365,16 @@ async function editarVenta(venta) {
     const cuerpo = nodo('div', 'space-y-4')
     cuerpo.append(rejilla(...[cliente, pago, factura].filter(Boolean).map(c => c.el)))
     lineas.forEach(l => {
-        const caja = nodo('fieldset', 'rounded-2xl border border-slate-200 dark:border-slate-700 p-4')
-        const campos = nodo('div', 'grid grid-cols-2 sm:grid-cols-3 gap-3 items-end')
-        l.subtotalEl = nodo('p', 'col-span-2 sm:col-span-1 text-right text-sm font-bold pb-2')
+        const caja = nodo('fieldset', 'rounded-lg border border-line px-4 pb-4 pt-2')
+        const campos = nodo('div', 'grid grid-cols-2 items-end gap-3 sm:grid-cols-3')
+        l.subtotalEl = nodo('p', 'col-span-2 text-right font-medium sm:col-span-1 sm:pb-2')
         campos.append(l.cantidad.el, l.precio.el, l.subtotalEl)
-        caja.append(nodo('legend', 'px-2 text-sm font-bold', l.nombre), campos)
+        caja.append(nodo('legend', '-ml-1 px-1 font-semibold', l.nombre), campos)
         cuerpo.append(caja)
     })
-    const total = nodo('p', 'text-right text-sm font-bold')
+    const total = nodo('p', 'text-right text-lg font-semibold')
     total.id = 'edicion-total'
-    cuerpo.append(nodo('p', 'text-xs text-slate-500 dark:text-slate-400', 'Para quitar un producto de la venta, pon su cantidad en 0.'), total, anular.el)
+    cuerpo.append(nodo('p', 'hint', 'Para quitar un producto de la venta, pon su cantidad en 0.'), total, anular.el)
 
     const pintarTotal = () => {
         lineas.forEach(l => { l.subtotalEl.textContent = `Q${(anular.input.checked ? 0 : subtotal(l)).toFixed(2)}` })
@@ -415,7 +386,7 @@ async function editarVenta(venta) {
     pintarTotal()
 
     abrir({
-        titulo: '✏️ Editar venta',
+        titulo: 'Editar venta',
         resumen: `Venta #${venta.id.substring(0, 8)} del ${new Date(venta.fecha_venta).toLocaleString('es-GT', { dateStyle: 'medium', timeStyle: 'short' })}`
             + (factura ? '. Ya tiene factura física: si cambia el total, corrígela también en la SAT.' : ''),
         cuerpo,

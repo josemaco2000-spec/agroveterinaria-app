@@ -39,7 +39,7 @@ function crearSelectorCategoria(input, supabase) {
   const lista = document.createElement('div');
   lista.id = `${input.id}-lista`;
   lista.setAttribute('role', 'listbox');
-  lista.className = 'hidden absolute left-0 right-0 top-full mt-1 z-20 max-h-52 overflow-y-auto rounded-xl border border-slate-700 bg-forest-950 shadow-2xl p-1';
+  lista.className = 'suggest hidden';
   input.after(lista);
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-controls', lista.id);
@@ -73,7 +73,6 @@ function crearSelectorCategoria(input, supabase) {
     activa = (indice + opciones.length) % opciones.length;
     opciones.forEach((o, i) => {
       o.setAttribute('aria-selected', String(i === activa));
-      o.classList.toggle('bg-emerald-500/20', i === activa);
     });
     input.setAttribute('aria-activedescendant', opciones[activa].id);
     opciones[activa].scrollIntoView({ block: 'nearest' });
@@ -84,7 +83,7 @@ function crearSelectorCategoria(input, supabase) {
     opcion.id = `${lista.id}-${lista.children.length}`;
     opcion.setAttribute('role', 'option');
     opcion.setAttribute('aria-selected', 'false');
-    opcion.className = `px-3 py-2 rounded-lg cursor-pointer hover:bg-emerald-500/20 ${clases}`;
+    opcion.className = `suggest-item ${clases}`;
     opcion.textContent = texto;
     opcion.addEventListener('click', () => elegir(categoria));
     lista.appendChild(opcion);
@@ -97,9 +96,9 @@ function crearSelectorCategoria(input, supabase) {
     activa = -1;
     input.removeAttribute('aria-activedescendant');
     categorias.filter((c) => claveCategoria(c).includes(clave))
-      .forEach((c) => agregarOpcion(c, c, 'text-slate-200'));
+      .forEach((c) => agregarOpcion(c, c, ''));
     if (escrita && !existente(escrita)) {
-      agregarOpcion(`+ Agregar categoría "${escrita}"`, escrita, 'text-emerald-700 dark:text-emerald-400 font-bold');
+      agregarOpcion(`Agregar categoría "${escrita}"`, escrita, 'font-medium text-brand-ink');
     }
     lista.classList.remove('hidden');
     input.setAttribute('aria-expanded', 'true');

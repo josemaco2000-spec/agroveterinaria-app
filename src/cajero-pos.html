@@ -3,11 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Agroservicio Campo Alto - Terminal de Caja POS</title>
-
-    <!-- PWA: Manifest e Íconos -->
+    <title>Nueva venta | Agrovet Campo Alto</title>
+    <meta name="theme-color" content="#0f2d1d">
     <link rel="manifest" href="./manifest.json">
-    <meta name="theme-color" content="#051810">
     <link rel="icon" type="image/png" sizes="32x32" href="./assets/icons/favicon-32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="./assets/icons/favicon-16.png">
     <link rel="shortcut icon" href="./assets/icons/favicon.ico">
@@ -17,279 +15,95 @@
     <meta name="apple-mobile-web-app-title" content="Campo Alto">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="application-name" content="Campo Alto">
-    <meta name="msapplication-TileColor" content="#051810">
-    <meta name="msapplication-TileImage" content="./assets/icons/icon-192.png">
-
-    <!-- Google Fonts: Plus Jakarta Sans & Inter -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-
-    <!-- Tailwind CSS (compilado localmente con Tailwind CLI para producción) -->
+    <link rel="preload" href="./assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="./styles/tailwind.css">
-    <style>
-        /* No calcular estilo/posición de las tarjetas fuera de pantalla:
-           con catálogos grandes era lo que congelaba el buscador. */
-        #grid-productos > [data-producto-id] {
-            content-visibility: auto;
-            contain-intrinsic-size: auto 190px;
-        }
-
-        @media print {
-            @page {
-                size: 80mm auto;
-                margin: 0;
-            }
-            body {
-                background: white !important;
-                color: black !important;
-            }
-            .no-print {
-                display: none !important;
-            }
-            #ticket-impresion {
-                display: block !important;
-                width: 100% !important;
-                margin: 0 !important;
-                padding: 8px !important;
-                font-family: 'Courier New', Courier, monospace !important;
-                font-size: 12px !important;
-                line-height: 1.2 !important;
-                color: black !important;
-            }
-        }
-    </style>
+    <script src="./ui.js"></script>
 </head>
-<body class="bg-slate-100 text-slate-800 font-sans min-h-screen flex flex-col antialiased selection:bg-emerald-200">
-
-    <!-- TOP NAVBAR (SIN SIDEBAR) -->
-    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 px-4 sm:px-8 py-3.5 shadow-sm no-print">
-        <div class="max-w-[1700px] mx-auto flex items-center justify-between gap-4">
-            
-            <!-- Left: Botón Volver al Inicio -->
-            <a href="cajero-home.html" class="bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-900 font-extrabold text-base px-5 py-2.5 rounded-2xl border border-slate-300 shadow-sm transition active:scale-95 flex items-center gap-2.5 shrink-0">
-                <span class="text-xl">⬅️</span>
-                <span>Volver al Inicio</span>
-            </a>
-
-            <!-- Center: Logo & Titulo Terminal -->
-            <div class="flex items-center gap-3">
-                <div class="w-12 h-12 rounded-2xl bg-forest-950/80 p-1 flex items-center justify-center shadow-md border border-emerald-500/20 shrink-0 overflow-hidden">
-                    <img src="./assets/logo-campo-alto.png" alt="Logo Campo Alto" class="h-10 w-auto object-contain">
+<body>
+    <script>UI.navegacionCajero('cajero-pos', `<span id="badge-ventas-pendientes" class="badge badge-warn hidden" title="Se guardaron en este equipo y se enviarán al volver la conexión"><span id="badge-ventas-pendientes-texto">0 ventas pendientes</span></span><span id="status-conexion" class="badge badge-ok" role="status">En línea</span>`)</script>
+    <div class="flex min-h-[calc(100vh-3.5rem)] flex-col">
+        <h1 class="sr-only">Nueva venta</h1>
+        <main class="pos no-print" id="contenido">
+            <section class="pos-catalog" aria-label="Catálogo">
+                <div class="pos-search">
+                    <label class="search block"><span class="sr-only">Buscar producto</span><i data-icono="buscar"></i><input type="search" id="input-busqueda" data-buscador autofocus autocomplete="off" class="input input-lg" placeholder="Busca por nombre o escanea el código de barras"></label>
                 </div>
-                <div>
-                    <h1 class="text-xl font-black text-slate-900 tracking-tight leading-none">Agroservicio Campo Alto - Caja</h1>
-                    <span class="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">Terminal Vendedor</span>
+                <div id="grid-productos" class="pos-grid"></div>
+                <a href="#panel-venta" class="sticky bottom-0 flex items-center justify-between border-t border-line-strong bg-surface px-4 py-3 font-medium lg:hidden"><span class="text-brand-ink underline underline-offset-4">Ver la venta</span><span id="total-movil" class="text-lg font-semibold">Q0.00</span></a>
+            </section>
+
+            <section class="pos-sale" id="panel-venta" aria-label="Venta en curso">
+                <div class="flex flex-none items-center gap-2 border-b border-line py-2 pl-4 pr-2">
+                    <h2 class="text-lg">Venta</h2>
+                    <span id="venta-cuenta" class="text-sm text-ink-3"></span>
+                    <button type="button" id="btn-aplicar-descuento-cart" class="btn btn-ghost btn-sm ml-auto"><i data-icono="descuento"></i>Descuento</button>
+                    <button type="button" id="btn-vaciar-carrito" class="btn btn-ghost btn-sm">Vaciar</button>
                 </div>
+                <div id="lista-carrito" class="pos-lines"></div>
+                <div class="pos-checkout">
+                    <div>
+                        <div class="mb-1 flex items-center justify-between gap-2"><label class="text-sm font-medium text-ink-2" for="input-nit">Cliente</label><span id="badge-credito-cliente" class="badge hidden"></span></div>
+                        <div class="relative grid grid-cols-[8rem_minmax(0,1fr)] gap-2">
+                            <input type="text" id="input-nit" aria-label="NIT del cliente" autocomplete="off" maxlength="20" class="input" placeholder="NIT o CF">
+                            <input type="text" id="input-cliente" aria-label="Nombre del cliente" autocomplete="off" maxlength="120" class="input" placeholder="Nombre del cliente">
+                        </div>
+                        <p id="cliente-estado" role="status" class="mt-1 text-sm text-ink-3"></p>
+                    </div>
+                    <div id="container-finca">
+                        <label class="sr-only" for="input-finca">Finca o destino</label>
+                        <input type="text" id="input-finca" list="datalist-fincas" autocomplete="off" class="input" placeholder="Finca o destino (opcional)">
+                        <datalist id="datalist-fincas"></datalist>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2" role="group" aria-label="Forma de pago">
+                        <button type="button" class="btn-pago-opt is-active bg-emerald-600" data-tipo="EFECTIVO" aria-pressed="true"><i data-icono="efectivo"></i>Efectivo</button>
+                        <button type="button" class="btn-pago-opt" data-tipo="TRANSFERENCIA" aria-pressed="false"><i data-icono="banco"></i>Transf.</button>
+                        <button type="button" class="btn-pago-opt" data-tipo="CREDITO" aria-pressed="false"><i data-icono="credito"></i>Crédito</button>
+                    </div>
+                    <div class="flex items-baseline justify-between gap-3"><span class="font-medium text-ink-2">Total</span><output id="total-carrito" class="text-3xl font-semibold" aria-live="polite">Q0.00</output></div>
+                    <button type="button" id="btn-completar-venta" disabled class="btn btn-primary btn-lg w-full">Registrar venta</button>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <div id="ticket-impresion" class="hidden"></div>
+
+    <div id="modal-exito" class="modal hidden no-print" data-escape role="dialog" aria-modal="true" aria-labelledby="titulo-exito">
+        <div class="modal-box max-w-sm">
+            <div class="modal-body text-center">
+                <span class="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-ok-soft text-ok"><i data-icono="listo"></i></span>
+                <h2 class="modal-title !mt-3" id="titulo-exito">Venta registrada</h2>
+                <p id="mensaje-exito-detalle" class="!mt-1 text-ink-2"></p>
             </div>
-
-            <!-- Right: Status & Cajero Info -->
-            <div class="flex items-center gap-3">
-                <div id="status-conexion" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-extrabold">
-                    <span>🟢</span> <span>En Línea</span>
-                </div>
-                <div id="badge-ventas-pendientes" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-xs font-extrabold animate-pulse">
-                    <span>🕓</span> <span id="badge-ventas-pendientes-texto">0 ventas pendientes</span>
-                </div>
-                <div class="flex items-center gap-2 bg-slate-100 border border-slate-300 px-4 py-2 rounded-full">
-                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span id="cajero-email" class="text-xs sm:text-sm font-bold text-slate-800">Cargando...</span>
-                </div>
+            <div class="modal-foot !flex-nowrap">
+                <button type="button" id="btn-imprimir-ticket" class="btn btn-secondary flex-1"><i data-icono="imprimir"></i>Imprimir ticket</button>
+                <button type="button" id="btn-nueva-venta" data-cerrar data-foco class="btn btn-primary flex-1">Nueva venta</button>
             </div>
         </div>
-    </header>
+    </div>
 
-    <!-- CONTENT MAIN WRAPPER: 2 COLUMNS (60% Catalog / 40% Cart) -->
-    <main class="p-4 sm:p-6 flex-1 max-w-[1700px] w-full mx-auto no-print">
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            
-            <!-- LEFT COLUMN: Catálogo de Productos (7 cols / 60%) -->
-            <div class="lg:col-span-7 space-y-5">
-                
-                <!-- Buscador Principal Gran Formato -->
-                <div class="bg-white rounded-3xl p-4 border-2 border-slate-200 shadow-md">
-                    <div class="relative w-full">
-                        <span class="absolute left-4 top-1/2 -translate-y-1/2 text-2xl text-slate-400">🔍</span>
-                        <input type="text" id="input-busqueda" autofocus 
-                               placeholder="Escribe el nombre del producto o escanea código de barras..." 
-                               class="w-full bg-slate-50 border-2 border-slate-200 focus:border-emerald-500 focus:bg-white rounded-2xl pl-14 pr-4 py-4 text-lg md:text-xl font-bold text-slate-900 placeholder-slate-400 outline-none transition shadow-inner">
+    <div id="modal-pin-supervisor" class="modal hidden no-print" data-escape data-action="" data-target="" data-value="" role="dialog" aria-modal="true" aria-labelledby="titulo-pin" aria-describedby="desc-accion-pin">
+        <div id="modal-pin-content" class="modal-box max-w-sm">
+            <form id="form-pin-supervisor" novalidate>
+                <div class="modal-body">
+                    <h2 class="modal-title" id="titulo-pin">Autorización de un supervisor</h2>
+                    <p id="desc-accion-pin" class="!mt-1 text-ink-2"></p>
+                    <div>
+                        <label class="label" for="input-pin-supervisor">PIN de 4 números</label>
+                        <input type="password" id="input-pin-supervisor" maxlength="4" pattern="[0-9]*" inputmode="numeric" autocomplete="off" class="input input-lg text-center tracking-[0.5em]">
+                        <p id="error-pin-supervisor" role="alert" class="mt-1 hidden text-sm font-medium text-danger"></p>
                     </div>
                 </div>
-
-                <!-- Grid de Tarjetas de Productos (Gran Formato y Alto Contraste) -->
-                <div id="grid-productos" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-                    <div class="col-span-full bg-white rounded-3xl p-12 text-center text-slate-400 font-medium border border-slate-200 shadow-sm">
-                        ⏳ Cargando catálogo de productos...
-                    </div>
-                </div>
-            </div>
-
-            <!-- RIGHT COLUMN: Carrito y Cobro (5 cols / 40%) -->
-            <div class="lg:col-span-5">
-                <div class="bg-white rounded-3xl p-6 border-2 border-slate-200 shadow-xl flex flex-col justify-between space-y-6 sticky top-24">
-                    
-                    <!-- Cart Header -->
-                    <div class="space-y-4">
-                        <div class="flex items-center justify-between border-b border-slate-200 pb-3.5">
-                            <div class="flex items-center gap-2.5">
-                                <span class="text-3xl">🛒</span>
-                                <div>
-                                    <h2 class="text-xl font-black text-slate-900">Carrito de Venta</h2>
-                                    <p class="text-xs text-slate-500 font-semibold">Resumen de compra</p>
-                                </div>
-                            </div>
-                            <div class="flex items-center gap-2">
-                                <button id="btn-aplicar-descuento-cart" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 transition flex items-center gap-1">
-                                    🏷️ Descuento al total
-                                </button>
-                                <button id="btn-vaciar-carrito" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 transition">
-                                    Vaciar
-                                </button>
-                            </div>
-                        </div>
-
-                        <!-- Lista de Items en Carrito -->
-                        <div id="lista-carrito" class="space-y-3 max-h-[320px] overflow-y-auto pr-1">
-                            <div class="bg-slate-50 rounded-2xl p-8 text-center text-slate-400 border border-slate-200">
-                                <span class="text-4xl block mb-2">🛒</span>
-                                <p class="text-sm font-extrabold text-slate-700">El carrito está vacío</p>
-                                <p class="text-xs text-slate-500 mt-1">Haz clic en "+ Agregar" en los productos del catálogo</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Footer con Selección de Cliente/Finca, Método de Pago y Total -->
-                    <div class="space-y-4 pt-3 border-t border-slate-200">
-                        
-                        <!-- Selección de Cliente / Finca mediante Autocomplete Input -->
-                        <div class="space-y-3 text-xs">
-                            <div>
-                                <div class="flex justify-between items-center mb-1">
-                                    <label for="input-nit" class="font-extrabold text-slate-800 uppercase tracking-wide">Cliente (NIT / Nombre):</label>
-                                    <span id="badge-credito-cliente" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-md"></span>
-                                </div>
-                                <div class="relative">
-                                    <div class="grid grid-cols-5 gap-2">
-                                        <input type="text" id="input-nit" aria-label="NIT del cliente" autocomplete="off" maxlength="20" class="col-span-2 font-mono min-w-0 w-full bg-slate-50 border-2 border-slate-300 text-slate-900 placeholder:text-slate-500 text-sm font-bold rounded-2xl px-4 py-3 outline-none focus:border-emerald-500 transition" placeholder="NIT o CF">
-                                        <input type="text" id="input-cliente" aria-label="Nombre del cliente" autocomplete="off" maxlength="120" class="col-span-3 min-w-0 w-full bg-slate-50 border-2 border-slate-300 text-slate-900 placeholder:text-slate-500 text-sm font-bold rounded-2xl px-4 py-3 outline-none focus:border-emerald-500 transition" placeholder="Nombre del cliente">
-                                    </div>
-                                </div>
-                                <p id="cliente-estado" role="status" class="mt-1 text-[11px] font-semibold"></p>
-                            </div>
-
-                            <!-- Input de Finca -->
-                            <div id="container-finca">
-                                <label for="input-finca" class="font-extrabold text-slate-800 uppercase tracking-wide block mb-1">Finca / Destino:</label>
-                                <input type="text" id="input-finca" list="datalist-fincas" autocomplete="off" class="w-full bg-slate-50 border-2 border-slate-300 text-slate-900 placeholder:text-slate-500 text-sm font-bold rounded-2xl px-4 py-3 outline-none focus:border-emerald-500 transition" placeholder="Escriba o seleccione una finca (opcional)...">
-                                <datalist id="datalist-fincas"></datalist>
-                            </div>
-                        </div>
-
-                        <!-- Método de Pago Selector Buttons -->
-                        <div class="space-y-1.5">
-                            <label class="block text-xs font-extrabold text-slate-700 uppercase tracking-wide">Método de Pago:</label>
-                            <div class="grid grid-cols-3 gap-2 bg-slate-100 p-2 rounded-2xl border border-slate-300 text-xs font-extrabold">
-                                <button type="button" class="btn-pago-opt py-2.5 px-2 rounded-xl transition text-center bg-emerald-600 text-white shadow-md" data-tipo="EFECTIVO">
-                                    💵 Efectivo
-                                </button>
-                                <button type="button" class="btn-pago-opt py-2.5 px-2 rounded-xl transition text-center text-slate-700 hover:bg-slate-200" data-tipo="TRANSFERENCIA">
-                                    🏦 Transf.
-                                </button>
-                                <button type="button" class="btn-pago-opt py-2.5 px-2 rounded-xl transition text-center text-slate-700 hover:bg-slate-200" data-tipo="CREDITO">
-                                    💳 Crédito
-                                </button>
-                            </div>
-                        </div>
-
-                        <!-- Display de Total Destacado -->
-                        <div class="p-4 rounded-3xl bg-emerald-50 border-2 border-emerald-200 text-center shadow-inner">
-                            <span class="text-xs font-extrabold text-emerald-800 uppercase tracking-widest block">Total a Cobrar</span>
-                            <h2 id="total-carrito" class="text-4xl md:text-5xl font-black text-emerald-700 tracking-tight font-sans mt-1">
-                                Q0.00
-                            </h2>
-                        </div>
-
-                        <!-- Botón Completar Venta Gran Formato -->
-                        <button id="btn-completar-venta" disabled 
-                                class="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-black text-xl md:text-2xl shadow-xl shadow-emerald-600/30 transition transform active:scale-98 flex items-center justify-center gap-3">
-                            <span>💳 COMPLETAR VENTA</span>
-                        </button>
-                    </div>
-
-                </div>
-            </div>
-
-        </div>
-    </main>
-
-    <!-- MODAL DE AUTORIZACIÓN DE SUPERVISOR (PIN) -->
-    <div id="modal-pin-supervisor" class="hidden fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4 no-print transition-opacity duration-200" data-action="" data-target="" data-value="">
-        <div id="modal-pin-content" class="bg-slate-900 border-2 border-rose-500/50 rounded-3xl max-w-md w-full p-6 sm:p-8 text-center space-y-6 shadow-2xl shadow-rose-950/60 animate-pop-in relative overflow-hidden">
-            <div class="absolute -top-12 -right-12 w-32 h-32 bg-rose-500/20 rounded-full blur-2xl pointer-events-none"></div>
-
-            <div class="space-y-2">
-                <div class="w-14 h-14 bg-rose-500/20 text-rose-400 border border-rose-500/40 rounded-2xl flex items-center justify-center mx-auto text-2xl font-black shadow-inner">
-                    🔒
-                </div>
-                <h3 class="text-xl font-extrabold text-white tracking-tight">Autorización de Supervisor Requerida</h3>
-                <p id="desc-accion-pin" class="text-xs font-semibold text-rose-300/90">Ingresa el PIN de 4 dígitos para autorizar la acción restringida</p>
-            </div>
-
-            <form id="form-pin-supervisor" class="space-y-4">
-                <div class="relative">
-                    <input type="password" 
-                           id="input-pin-supervisor" 
-                           maxlength="4" 
-                           pattern="[0-9]*" 
-                           inputmode="numeric" 
-                           placeholder="••••" 
-                           autocomplete="off"
-                           class="w-full bg-slate-950 border-2 border-rose-500/40 focus:border-rose-500 text-center text-3xl font-mono tracking-[0.75em] text-white py-3.5 px-4 rounded-2xl outline-none transition shadow-inner font-black placeholder-slate-600">
-                </div>
-
-                <div id="error-pin-supervisor" class="hidden text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/20 py-2 px-3 rounded-xl animate-fade-in">
-                    ⚠️ PIN Incorrecto. Intenta de nuevo.
-                </div>
-
-                <div class="grid grid-cols-2 gap-3 pt-2">
-                    <button type="button" id="btn-cancelar-pin" class="py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs border border-slate-700 transition active:scale-95">
-                        Cancelar
-                    </button>
-                    <button type="submit" id="btn-autorizar-pin" class="py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-extrabold text-xs shadow-lg shadow-rose-950/50 transition active:scale-95">
-                        Autorizar
-                    </button>
+                <div class="modal-foot">
+                    <button type="button" id="btn-cancelar-pin" data-cerrar class="btn btn-secondary">Cancelar</button>
+                    <button type="submit" id="btn-autorizar-pin" class="btn btn-primary">Autorizar</button>
                 </div>
             </form>
         </div>
     </div>
 
-    <!-- MODAL EXITOSO TRAS VENTA -->
-    <div id="modal-exito" class="hidden fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4 no-print">
-        <div class="bg-white rounded-3xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl border border-emerald-500/30 animate-pop-in">
-            <div class="w-16 h-16 bg-emerald-100 text-emerald-600 border border-emerald-300 rounded-full flex items-center justify-center mx-auto text-3xl font-extrabold shadow-md">
-                ✓
-            </div>
-            <h3 class="text-2xl font-black text-slate-900 tracking-tight">¡Venta Exitosa!</h3>
-            <p id="mensaje-exito-detalle" class="text-xs text-slate-600 leading-relaxed font-medium">La venta se completó y el stock fue actualizado correctamente.</p>
-            
-            <div class="flex flex-col gap-2.5 pt-2">
-                <button id="btn-imprimir-ticket" class="w-full py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm border border-slate-700 transition flex items-center justify-center gap-2 shadow">
-                    <span>🖨️ Imprimir Ticket</span>
-                </button>
-                <button id="btn-nueva-venta" class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-lg shadow-emerald-600/30 transition">
-                    ⚡ Nueva Venta
-                </button>
-            </div>
-        </div>
-    </div>
+    <div id="toast-container" class="toasts no-print"></div>
 
-    <!-- Contenedor Ticket de Impresión Térmica -->
-    <div id="ticket-impresion" class="hidden"></div>
-
-    <!-- Contenedor Toast Notifications -->
-    <div id="toast-container" class="fixed bottom-6 right-6 z-50 flex flex-col gap-2 pointer-events-none"></div>
-
-    <!-- Script de Funcionalidad -->
     <script src="./pwa-register.js"></script>
     <script src="./vendor/supabase.js"></script>
     <script src="./vendor/dexie.js"></script>
@@ -300,6 +114,7 @@
     <script src="./sync-catalogo.js"></script>
     <script src="./venta-offline.js"></script>
     <script src="./cliente-pos.js"></script>
+    <script src="./pos-vista.js"></script>
     <script type="module" src="cajero-pos.js"></script>
 </body>
 </html>

@@ -27,7 +27,7 @@ function crearSelectorCliente({ inputNit, inputNombre, estadoEl, supabase, alCam
   const lista = document.createElement('div');
   lista.id = 'cliente-sugerencias';
   lista.setAttribute('role', 'listbox');
-  lista.className = 'hidden absolute left-0 right-0 top-full mt-1 z-30 max-h-52 overflow-y-auto rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 shadow-2xl p-1 text-xs';
+  lista.className = 'suggest hidden';
   contenedor.appendChild(lista);
 
   const campos = [inputNit, inputNombre];
@@ -74,21 +74,21 @@ function crearSelectorCliente({ inputNit, inputNombre, estadoEl, supabase, alCam
   function pintarEstado() {
     const r = interpretar();
     let texto = 'Vacío = Consumidor Final (CF)';
-    let color = 'text-slate-500 dark:text-slate-400';
+    let color = 'text-ink-3';
     if (r.cliente) {
-      texto = '✓ Cliente registrado';
-      color = 'text-emerald-700 dark:text-emerald-400';
+      texto = 'Cliente registrado';
+      color = 'text-ok';
     } else if (r.completar) {
-      texto = `✓ Cliente registrado sin NIT: se le agregará ${r.nit} al cobrar.`;
-      color = 'text-emerald-700 dark:text-emerald-400';
+      texto = `Cliente registrado sin NIT: se le agregará ${r.nit} al cobrar.`;
+      color = 'text-ok';
     } else if (r.error || r.nuevo) {
-      color = 'text-amber-700 dark:text-amber-300';
+      color = 'text-warn';
       texto = r.error || (r.repetido
         ? 'Ya hay un cliente con ese nombre y otro NIT: se registrará otro al cobrar.'
         : `Cliente nuevo${r.nuevo.nit === 'CF' ? ' sin NIT' : ''}: se registrará al cobrar.`);
     }
     estadoEl.textContent = texto;
-    estadoEl.className = `mt-1 text-[11px] font-semibold ${color}`;
+    estadoEl.className = `mt-1 text-sm ${color}`;
   }
 
   function cerrar() {
@@ -126,12 +126,12 @@ function crearSelectorCliente({ inputNit, inputNombre, estadoEl, supabase, alCam
       opcion.id = `cliente-sugerencia-${i}`;
       opcion.setAttribute('role', 'option');
       opcion.setAttribute('aria-selected', 'false');
-      opcion.className = 'flex justify-between gap-3 px-3 py-2 rounded-lg cursor-pointer hover:bg-emerald-500/20';
+      opcion.className = 'suggest-item flex justify-between gap-3';
       const nombre = document.createElement('span');
-      nombre.className = 'font-bold truncate';
+      nombre.className = 'truncate font-medium';
       nombre.textContent = c.nombre;
       const nit = document.createElement('span');
-      nit.className = 'font-mono shrink-0';
+      nit.className = 'flex-none text-ink-3';
       nit.textContent = c.nit || 'CF';
       opcion.append(nombre, nit);
       opcion.addEventListener('click', () => {
@@ -154,7 +154,6 @@ function crearSelectorCliente({ inputNit, inputNombre, estadoEl, supabase, alCam
     activa = (indice + opciones.length) % opciones.length;
     opciones.forEach((o, i) => {
       o.setAttribute('aria-selected', String(i === activa));
-      o.classList.toggle('bg-emerald-500/20', i === activa);
     });
     campo.setAttribute('aria-activedescendant', opciones[activa].id);
     opciones[activa].scrollIntoView({ block: 'nearest' });

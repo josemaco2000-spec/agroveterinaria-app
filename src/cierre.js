@@ -52,6 +52,8 @@ async function cargarVentasDelDia() {
     } catch (err) {
         console.error("Error al cargar ventas del día:", err)
         document.getElementById('ventas-sistema').textContent = "Q0.00"
+        // Sin este aviso el cuadre se vería correcto con las ventas en cero.
+        UI.aviso('No se pudieron consultar las ventas de hoy: el monto esperado no las incluye.', 'error')
     }
 }
 
@@ -110,25 +112,21 @@ function recalcularTotales() {
     document.getElementById('diferencia-monto').textContent = `Q${fmt(Math.abs(diferencia))}`
 
     // Formatear Badge e Indicador de Discrepancia
-    const cardDif = document.getElementById('card-diferencia')
     const badgeDif = document.getElementById('badge-diferencia')
     const textDif = document.getElementById('diferencia-monto')
 
     if (Math.abs(diferencia) < 0.01) {
-        badgeDif.textContent = 'Q0.00 (Cuadrado ✓)'
-        badgeDif.className = 'inline-block mt-1 text-xs px-2.5 py-0.5 rounded-full font-bold bg-green-100 text-green-800'
-        cardDif.className = 'p-4 rounded-xl border flex justify-between items-center bg-green-50/50 border-green-200'
-        textDif.className = 'text-2xl font-extrabold text-green-700'
+        badgeDif.textContent = 'Cuadra'
+        badgeDif.className = 'badge badge-ok mt-1'
+        textDif.className = 'text-2xl font-semibold text-ok'
     } else if (diferencia < 0) {
-        badgeDif.textContent = `Faltante: -Q${fmt(Math.abs(diferencia))} ⚠️`
-        badgeDif.className = 'inline-block mt-1 text-xs px-2.5 py-0.5 rounded-full font-bold bg-red-100 text-red-800'
-        cardDif.className = 'p-4 rounded-xl border flex justify-between items-center bg-red-50/50 border-red-200'
-        textDif.className = 'text-2xl font-extrabold text-red-700'
+        badgeDif.textContent = 'Faltante'
+        badgeDif.className = 'badge badge-danger mt-1'
+        textDif.className = 'text-2xl font-semibold text-danger'
     } else {
-        badgeDif.textContent = `Sobrante: +Q${fmt(diferencia)} ℹ️`
-        badgeDif.className = 'inline-block mt-1 text-xs px-2.5 py-0.5 rounded-full font-bold bg-blue-100 text-blue-800'
-        cardDif.className = 'p-4 rounded-xl border flex justify-between items-center bg-blue-50/50 border-blue-200'
-        textDif.className = 'text-2xl font-extrabold text-blue-700'
+        badgeDif.textContent = 'Sobrante'
+        badgeDif.className = 'badge badge-info mt-1'
+        textDif.className = 'text-2xl font-semibold text-info'
     }
 }
 
@@ -136,7 +134,7 @@ function recalcularTotales() {
 document.getElementById('btn-guardar-cierre')?.addEventListener('click', async () => {
     const btnGuardar = document.getElementById('btn-guardar-cierre')
     const textoOrig = btnGuardar.innerHTML
-    btnGuardar.innerHTML = '<span>⏳ Guardando Cierre...</span>'
+    btnGuardar.innerHTML = 'Guardando…'
     btnGuardar.disabled = true
 
     const montoInicial = parseFloat(document.getElementById('monto-inicial').value) || 0
@@ -200,6 +198,11 @@ document.getElementById('btn-imprimir-cierre')?.addEventListener('click', () => 
 // Finalizar y salir a la caja POS
 document.getElementById('btn-finalizar-cierre')?.addEventListener('click', () => {
     window.location.href = 'pos.html'
+})
+
+document.getElementById('btn-logout')?.addEventListener('click', async () => {
+    await window.AuthGuard.cerrarSesion(supabase)
+    window.location.href = 'index.html'
 })
 
 // Inicializar

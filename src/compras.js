@@ -34,7 +34,7 @@ async function validarAcceso() {
 async function cargarProveedores() {
     const tbody = document.getElementById('tabla-proveedores')
     const selectProv = document.getElementById('compra-proveedor-id')
-    tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-gray-500">Cargando proveedores...</td></tr>'
+    tbody.innerHTML = UI.filasCarga(5)
 
     try {
         const { data: proveedores, error } = await supabase
@@ -52,20 +52,21 @@ async function cargarProveedores() {
         }
 
         if (listProveedores.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-gray-400 italic">No hay proveedores registrados aún.</td></tr>'
+            tbody.innerHTML = UI.filaVacia(5, 'Sin proveedores registrados', 'Agrega el primero para poder registrar compras.', 'compra')
             return
         }
 
         let proveedoresHtml = ''
         listProveedores.forEach(p => {
             // Rellenar tabla
+            const dato = (v, sin) => v ? UI.esc(v) : `<span class="text-ink-3">${sin}</span>`
             proveedoresHtml += `
-                <tr class="hover:bg-gray-50 border-b border-gray-100">
-                    <td class="p-4 font-bold text-gray-800">${p.nombre}</td>
-                    <td class="p-4 font-mono">${p.nit || 'CF'}</td>
-                    <td class="p-4">${p.telefono || 'Sin teléfono'}</td>
-                    <td class="p-4 font-semibold text-green-700">${p.contacto_nombre || '--'}</td>
-                    <td class="p-4 text-xs text-gray-500">${p.direccion || 'No especificada'}</td>
+                <tr>
+                    <td class="main">${UI.esc(p.nombre)}</td>
+                    <td>${UI.esc(p.nit || 'CF')}</td>
+                    <td class="whitespace-nowrap">${dato(p.telefono, 'Sin teléfono')}</td>
+                    <td>${dato(p.contacto_nombre, 'Sin contacto')}</td>
+                    <td>${dato(p.direccion, 'Sin dirección')}</td>
                 </tr>
             `
 
@@ -81,7 +82,7 @@ async function cargarProveedores() {
 
     } catch (err) {
         console.error("Error al cargar proveedores:", err)
-        tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-red-500">Error: ${err.message}</td></tr>`
+        tbody.innerHTML = UI.filaError(5, UI.esc(err.message))
     }
 }
 
@@ -119,7 +120,7 @@ function renderOpcionesProductos() {
 // 4. Cargar Historial de Compras
 async function cargarCompras() {
     const tbody = document.getElementById('tabla-compras')
-    tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-gray-500">Cargando historial de compras...</td></tr>'
+    tbody.innerHTML = UI.filasCarga(6)
 
     try {
         const { data: compras, error } = await supabase
@@ -137,38 +138,24 @@ async function cargarCompras() {
         tbody.innerHTML = ''
 
         if (!compras || compras.length === 0) {
-            tbody.innerHTML = `
-                <tr>
-                    <td colspan="5" class="p-0">
-                        <div class="py-12 px-6 rounded-3xl bg-forest-950/40 border border-dashed border-emerald-500/20 text-center flex flex-col items-center justify-center my-2">
-                            <svg class="w-16 h-16 text-slate-400 dark:text-slate-500 mb-3 stroke-[1.2]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"></path>
-                            </svg>
-                            <p class="text-xs text-slate-400 dark:text-slate-500 font-medium">No se registran compras abastecidas en Agrovet Campo Alto.</p>
-                        </div>
-                    </td>
-                </tr>`
+            tbody.innerHTML = UI.filaVacia(6, 'Sin compras registradas', 'Al registrar una compra, sus productos entran al inventario.', 'compra')
             return
         }
 
         let comprasHtml = ''
         compras.forEach(c => {
             const fechaStr = new Date(c.created_at).toLocaleString('es-GT', { dateStyle: 'medium', timeStyle: 'short' })
-            const totalFmt = (Number(c.total) || 0).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
             comprasHtml += `
-                <tr class="glass-panel glass-panel-hover rounded-2xl transition-all duration-200 shadow-sm text-slate-800 dark:text-slate-200 group">
-                    <td class="p-3.5 pl-6 font-mono text-xs text-slate-600 dark:text-slate-300">${fechaStr}</td>
-                    <td class="p-3.5 font-bold text-slate-900 dark:text-white">${c.proveedores?.nombre || 'Proveedor dado de baja'}</td>
-                    <td class="p-3.5 font-mono text-slate-700 dark:text-slate-200 font-semibold">${c.no_comprobante || 'S/N'}</td>
-                    <td class="p-3.5 text-right font-extrabold text-blue-600 dark:text-blue-400">Q${totalFmt}</td>
-                    <td class="p-3.5 text-center">
-                        <button class="btn-ver-detalle bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-bold px-3 py-1.5 rounded-xl border border-slate-700 transition text-xs inline-flex items-center gap-1" data-id="${c.id}">
-                            👁️ Ver Renglones
-                        </button>
-                        ${c.anulada_en
-                            ? '<span class="inline-block ml-2 text-xs font-bold text-rose-700 dark:text-rose-300">Anulada</span>'
-                            : `<button class="btn-editar-compra ml-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/40 font-bold px-3 py-1.5 rounded-xl transition text-xs" data-id="${c.id}">✏️ Editar</button>`}
+                <tr class="${c.anulada_en ? 'is-void' : ''}">
+                    <td class="whitespace-nowrap">${fechaStr}</td>
+                    <td class="main">${UI.esc(c.proveedores?.nombre || 'Proveedor dado de baja')}</td>
+                    <td>${UI.esc(c.no_comprobante || 'S/N')}</td>
+                    <td>${c.anulada_en ? '<span class="badge badge-danger">Anulada</span>' : '<span class="badge badge-ok">Recibida</span>'}</td>
+                    <td class="num main">${UI.dinero(c.total)}</td>
+                    <td class="acts">
+                        <button type="button" class="btn-ver-detalle btn btn-ghost btn-sm" data-id="${c.id}">Detalle</button>
+                        ${c.anulada_en ? '' : `<button type="button" class="btn-editar-compra btn btn-secondary btn-sm" data-id="${c.id}">Editar</button>`}
                     </td>
                 </tr>
             `
@@ -188,7 +175,7 @@ async function cargarCompras() {
 
     } catch (err) {
         console.error("Error al cargar historial:", err)
-        tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-red-500">Error: ${err.message}</td></tr>`
+        tbody.innerHTML = UI.filaError(6, UI.esc(err.message))
     }
 }
 
@@ -199,8 +186,8 @@ async function abrirDetalleCompra(compraId) {
     const tbody = document.getElementById('tabla-detalle-compra-rows')
 
     modal.classList.remove('hidden')
-    generalEl.innerHTML = 'Cargando cabecera...'
-    tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center">Cargando renglones...</td></tr>'
+    generalEl.innerHTML = '<div><span class="skeleton w-1/2"></span></div>'
+    tbody.innerHTML = UI.filasCarga(5, 3)
 
     try {
         // Cabecera
@@ -220,12 +207,11 @@ async function abrirDetalleCompra(compraId) {
 
         const fechaFmt = new Date(compra.created_at).toLocaleString('es-GT', { dateStyle: 'medium', timeStyle: 'short' })
         generalEl.innerHTML = `
-            <div class="grid grid-cols-2 gap-2 text-xs">
-                <div><strong>Proveedor:</strong> ${compra.proveedores?.nombre || 'N/A'} (NIT: ${compra.proveedores?.nit || 'CF'})</div>
-                <div><strong>No. Factura/Comprobante:</strong> ${compra.no_comprobante || 'Sin número'}</div>
-                <div><strong>Fecha Abastecimiento:</strong> ${fechaFmt}</div>
-                <div><strong>Monto Total Compra:</strong> <span class="font-bold text-green-700">Q${Number(compra.total).toFixed(2)}</span></div>
-            </div>
+            <div><dt>Proveedor</dt><dd>${UI.esc(compra.proveedores?.nombre || 'Proveedor dado de baja')}, NIT ${UI.esc(compra.proveedores?.nit || 'CF')}</dd></div>
+            <div><dt>Comprobante</dt><dd>${UI.esc(compra.no_comprobante || 'Sin número')}</dd></div>
+            <div><dt>Fecha de ingreso</dt><dd>${fechaFmt}</dd></div>
+            ${compra.anulada_en ? '<div><dt>Estado</dt><dd><span class="badge badge-danger">Anulada</span></dd></div>' : ''}
+            <div class="ledger-total"><dt>Total</dt><dd>${UI.dinero(compra.total)}</dd></div>
         `
 
         // Detalles (Resiliente a variaciones de claves foráneas en Supabase)
@@ -304,20 +290,19 @@ async function abrirDetalleCompra(compraId) {
 
         tbody.innerHTML = ''
         if (detalles.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-gray-500">No hay renglones para esta compra.</td></tr>'
+            tbody.innerHTML = UI.filaVacia(5, 'Esta compra no tiene productos', '', 'producto')
             return
         }
 
         let detallesHtml = ''
         detalles.forEach(d => {
-            const subtotal = Number(d.subtotal) || 0
             detallesHtml += `
-                <tr class="hover:bg-gray-50">
-                    <td class="p-3 font-semibold text-gray-800">${d.productos?.nombre || 'Producto eliminado'}</td>
-                    <td class="p-3 font-mono font-bold text-gray-600">${d.numero_lote || d.lotes?.numero_lote || '--'}</td>
-                    <td class="p-3 text-right font-bold text-gray-700">${d.cantidad} ${d.productos?.unidad_base || ''}</td>
-                    <td class="p-3 text-right text-gray-600">Q${Number(d.precio_costo_unitario).toFixed(2)}</td>
-                    <td class="p-3 text-right font-extrabold text-blue-700">Q${subtotal.toFixed(2)}</td>
+                <tr>
+                    <td class="main">${UI.esc(d.productos?.nombre || 'Producto eliminado')}</td>
+                    <td>${UI.esc(d.numero_lote || d.lotes?.numero_lote || '--')}</td>
+                    <td class="num">${d.cantidad} <span class="sub">${UI.esc(d.productos?.unidad_base || '')}</span></td>
+                    <td class="num">${UI.dinero(d.precio_costo_unitario)}</td>
+                    <td class="num main">${UI.dinero(d.subtotal)}</td>
                 </tr>
             `
         })
@@ -325,7 +310,8 @@ async function abrirDetalleCompra(compraId) {
 
     } catch (err) {
         console.error("Error al cargar detalles de la compra:", err.message || err, err)
-        generalEl.innerHTML = `<span class="text-red-500">Error cargando detalles: ${err.message || 'Error desconocido'}</span>`
+        generalEl.innerHTML = ''
+        tbody.innerHTML = UI.filaError(5, UI.esc(err.message || 'Error desconocido'))
     }
 }
 
@@ -360,15 +346,15 @@ async function editarCompra(compra) {
     const cuerpo = nodo('div', 'space-y-4')
     cuerpo.append(rejilla(proveedor.el, comprobante.el))
     lineas.forEach(l => {
-        const caja = nodo('fieldset', 'rounded-2xl border border-slate-200 dark:border-slate-700 p-4')
-        const campos = nodo('div', 'grid grid-cols-2 sm:grid-cols-4 gap-3')
+        const caja = nodo('fieldset', 'rounded-lg border border-line px-4 pb-4 pt-2')
+        const campos = nodo('div', 'grid grid-cols-2 items-end gap-3 sm:grid-cols-4')
         campos.append(...[l.cantidad, l.costo, l.lote, l.vence].filter(Boolean).map(c => c.el))
-        caja.append(nodo('legend', 'px-2 text-sm font-bold', l.d.productos?.nombre || 'Producto'), campos)
+        caja.append(nodo('legend', '-ml-1 px-1 font-semibold', l.d.productos?.nombre || 'Producto'), campos)
         cuerpo.append(caja)
     })
-    const total = nodo('p', 'text-right text-sm font-bold')
+    const total = nodo('p', 'text-right text-lg font-semibold')
     total.id = 'edicion-total'
-    cuerpo.append(nodo('p', 'text-xs text-slate-500 dark:text-slate-400', 'Para quitar un renglón, pon su cantidad en 0.'), total, anular.el)
+    cuerpo.append(nodo('p', 'hint', 'Para quitar un renglón, pon su cantidad en 0.'), total, anular.el)
 
     const pintarTotal = () => {
         const suma = anular.input.checked ? 0 : lineas.reduce((t, l) =>
@@ -381,7 +367,7 @@ async function editarCompra(compra) {
 
     const camposDe = l => [l.cantidad, l.costo, l.lote, l.vence].filter(Boolean)
     abrir({
-        titulo: '✏️ Editar compra',
+        titulo: 'Editar compra',
         resumen: `Comprobante ${compra.no_comprobante || 'S/N'} del ${new Date(compra.created_at).toLocaleDateString('es-GT')}`,
         cuerpo,
         faltantes: () => {
@@ -428,19 +414,16 @@ const btnTabProv = document.getElementById('btn-tab-proveedores')
 const viewCompras = document.getElementById('view-compras')
 const viewProv = document.getElementById('view-proveedores')
 
-btnTabCompras?.addEventListener('click', () => {
-    btnTabCompras.className = 'py-2.5 px-4 font-bold text-sm border-b-2 border-green-700 text-green-800'
-    btnTabProv.className = 'py-2.5 px-4 font-bold text-sm border-b-2 border-transparent text-gray-500 hover:text-gray-800'
-    viewCompras.classList.remove('hidden')
-    viewProv.classList.add('hidden')
-})
+function elegirPestana(verCompras) {
+    ;[[btnTabCompras, viewCompras, verCompras], [btnTabProv, viewProv, !verCompras]].forEach(([tab, vista, activa]) => {
+        tab.classList.toggle('is-active', activa)
+        tab.setAttribute('aria-selected', String(activa))
+        vista.classList.toggle('hidden', !activa)
+    })
+}
 
-btnTabProv?.addEventListener('click', () => {
-    btnTabProv.className = 'py-2.5 px-4 font-bold text-sm border-b-2 border-green-700 text-green-800'
-    btnTabCompras.className = 'py-2.5 px-4 font-bold text-sm border-b-2 border-transparent text-gray-500 hover:text-gray-800'
-    viewProv.classList.remove('hidden')
-    viewCompras.classList.add('hidden')
-})
+btnTabCompras?.addEventListener('click', () => elegirPestana(true))
+btnTabProv?.addEventListener('click', () => elegirPestana(false))
 
 // 7. Modales Handlers
 const modalProv = document.getElementById('modal-proveedor')
@@ -458,8 +441,18 @@ document.getElementById('btn-nuevo-compra')?.addEventListener('click', () => {
     document.getElementById('compra-proveedor-id').value = ''
     modalCompra.classList.remove('hidden')
 })
-document.getElementById('btn-cerrar-modal-compra')?.addEventListener('click', () => modalCompra.classList.add('hidden'))
-document.getElementById('btn-cerrar-modal-compra-x')?.addEventListener('click', () => modalCompra.classList.add('hidden'))
+// Con productos ya agregados, salir pide confirmación: se perdería lo escrito.
+async function cerrarModalCompra() {
+    if (modalCompra.classList.contains('hidden')) return
+    if (itemsCargadosCompra.length > 0 && !await UI.confirmar({
+        titulo: '¿Descartar esta compra?',
+        detalle: 'Los productos agregados no se han guardado.',
+        aceptar: 'Descartar compra'
+    })) return
+    modalCompra.classList.add('hidden')
+}
+document.getElementById('btn-cerrar-modal-compra')?.addEventListener('click', cerrarModalCompra)
+document.getElementById('btn-cerrar-modal-compra-x')?.addEventListener('click', cerrarModalCompra)
 
 document.getElementById('btn-cerrar-modal-detalle')?.addEventListener('click', () => modalDetalle.classList.add('hidden'))
 document.getElementById('btn-cerrar-modal-detalle-x')?.addEventListener('click', () => modalDetalle.classList.add('hidden'))
@@ -473,7 +466,7 @@ document.addEventListener('keydown', (e) => {
             return
         }
         modalProv.classList.add('hidden')
-        modalCompra.classList.add('hidden')
+        cerrarModalCompra()
         modalDetalle.classList.add('hidden')
     }
 })
@@ -504,7 +497,7 @@ formProductoCompra?.addEventListener('submit', async (e) => {
 
     const btn = document.getElementById('btn-guardar-producto-compra')
     const textoOrig = btn.textContent
-    btn.textContent = 'Guardando...'
+    btn.textContent = 'Guardando…'
     btn.disabled = true
 
     const nombre = document.getElementById('nuevo-prod-nombre').value.trim()
@@ -559,7 +552,7 @@ document.getElementById('form-proveedor')?.addEventListener('submit', async (e) 
 
     const btn = document.getElementById('btn-guardar-proveedor')
     const textoOrig = btn.textContent
-    btn.textContent = 'Guardando...'
+    btn.textContent = 'Guardando…'
     btn.disabled = true
 
     const nombre = document.getElementById('prov-nombre').value.trim()
@@ -581,7 +574,7 @@ document.getElementById('form-proveedor')?.addEventListener('submit', async (e) 
 
         if (error) throw error
 
-        alert('¡Proveedor registrado con éxito!')
+        UI.aviso('Proveedor registrado.')
         document.getElementById('form-proveedor').reset()
         modalProv.classList.add('hidden')
         await cargarProveedores()
@@ -606,26 +599,12 @@ document.getElementById('form-item-compra')?.addEventListener('submit', (e) => {
     const cantidad = parseFloat(document.getElementById('item-cantidad').value) || 0
     const costoUnitario = parseFloat(document.getElementById('item-costo').value) || 0
 
-    if (!productoId) {
-        alert("Selecciona un producto.")
-        return
-    }
-    if (!numeroLote) {
-        alert("Ingresa el número de lote.")
-        return
-    }
-    if (!fechaVencimiento) {
-        alert("Selecciona la fecha de vencimiento.")
-        return
-    }
-    if (cantidad <= 0) {
-        alert("La cantidad debe ser mayor a 0.")
-        return
-    }
-    if (costoUnitario <= 0) {
-        alert("El costo unitario debe ser mayor a 0.")
-        return
-    }
+    const pedir = (campo, mensaje) => { UI.aviso(mensaje, 'error'); document.getElementById(campo).focus() }
+    if (!productoId) return pedir('item-producto-id', 'Selecciona un producto.')
+    if (!numeroLote) return pedir('item-numero-lote', 'Ingresa el número de lote.')
+    if (!fechaVencimiento) return pedir('item-fecha-vencimiento', 'Selecciona la fecha de vencimiento.')
+    if (cantidad <= 0) return pedir('item-cantidad', 'La cantidad debe ser mayor a 0.')
+    if (costoUnitario <= 0) return pedir('item-costo', 'El costo unitario debe ser mayor a 0.')
 
     const prodObj = listProductos.find(p => p.id === productoId)
     const subtotal = cantidad * costoUnitario
@@ -649,6 +628,7 @@ document.getElementById('form-item-compra')?.addEventListener('submit', (e) => {
     document.getElementById('item-costo').value = ''
 
     renderTablaItemsCompra()
+    document.getElementById('item-producto-id').focus()
 })
 
 // Renderizar tabla temporal de items agregados
@@ -659,7 +639,7 @@ function renderTablaItemsCompra() {
     tbody.innerHTML = ''
 
     if (itemsCargadosCompra.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="p-4 text-center text-gray-400 italic">No hay productos agregados a esta compra.</td></tr>'
+        tbody.innerHTML = UI.filaVacia(7, 'Agrega los productos de la factura', 'El total se calcula con cada renglón.', 'producto')
         labelTotal.textContent = 'Q0.00'
         return
     }
@@ -670,16 +650,14 @@ function renderTablaItemsCompra() {
     itemsCargadosCompra.forEach((item, idx) => {
         total += item.subtotal
         itemsHtml += `
-            <tr class="hover:bg-gray-50">
-                <td class="p-3 font-semibold text-gray-800">${item.nombre_producto}</td>
-                <td class="p-3 font-mono font-bold text-gray-600">${item.numero_lote}</td>
-                <td class="p-3 font-mono text-gray-500">${item.fecha_vencimiento}</td>
-                <td class="p-3 text-right font-bold text-gray-700">${item.cantidad}</td>
-                <td class="p-3 text-right text-gray-600">Q${item.precio_costo_unitario.toFixed(2)}</td>
-                <td class="p-3 text-right font-extrabold text-blue-700">Q${item.subtotal.toFixed(2)}</td>
-                <td class="p-3 text-center">
-                    <button class="btn-quitar-item-compra text-red-600 hover:text-red-800 font-bold text-xs" data-idx="${idx}">&times; Quitar</button>
-                </td>
+            <tr>
+                <td class="main">${UI.esc(item.nombre_producto)}</td>
+                <td>${UI.esc(item.numero_lote)}</td>
+                <td class="whitespace-nowrap">${UI.esc(item.fecha_vencimiento)}</td>
+                <td class="num">${item.cantidad}</td>
+                <td class="num">${UI.dinero(item.precio_costo_unitario)}</td>
+                <td class="num main">${UI.dinero(item.subtotal)}</td>
+                <td class="acts"><button type="button" class="btn-quitar-item-compra btn btn-danger-ghost btn-sm" data-idx="${idx}" aria-label="Quitar ${UI.esc(item.nombre_producto)}">Quitar</button></td>
             </tr>
         `
     })
@@ -702,22 +680,14 @@ document.getElementById('btn-guardar-compra')?.addEventListener('click', async (
     const proveedorId = document.getElementById('compra-proveedor-id').value
     const noComprobante = document.getElementById('compra-no-comprobante').value.trim()
 
-    if (!proveedorId) {
-        alert("⚠️ Por favor selecciona el proveedor.")
-        return
-    }
-    if (!noComprobante) {
-        alert("⚠️ Por favor ingresa el número de factura/comprobante.")
-        return
-    }
-    if (itemsCargadosCompra.length === 0) {
-        alert("⚠️ Agrega al menos un producto a la compra antes de guardar.")
-        return
-    }
+    const pedir = (campo, mensaje) => { UI.aviso(mensaje, 'error'); document.getElementById(campo).focus() }
+    if (!proveedorId) return pedir('compra-proveedor-id', 'Selecciona el proveedor.')
+    if (!noComprobante) return pedir('compra-no-comprobante', 'Ingresa el número de factura o comprobante.')
+    if (itemsCargadosCompra.length === 0) return pedir('item-producto-id', 'Agrega al menos un producto a la compra.')
 
     const btn = document.getElementById('btn-guardar-compra')
     const textoOrig = btn.textContent
-    btn.textContent = 'Guardando Compra...'
+    btn.textContent = 'Guardando…'
     btn.disabled = true
 
     try {
@@ -745,7 +715,7 @@ document.getElementById('btn-guardar-compra')?.addEventListener('click', async (
 
         if (error) throw error
 
-        alert('¡Compra registrada exitosamente! Se actualizaron los lotes, costos globales y Kardex de inventario.')
+        UI.aviso('Compra registrada. Se actualizaron lotes, costos y Kardex.')
         modalCompra.classList.add('hidden')
         itemsCargadosCompra = []
         renderTablaItemsCompra()

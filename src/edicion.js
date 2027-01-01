@@ -4,8 +4,6 @@
 // completo. El servidor vuelve a exigir lo mismo (migración 40).
 const MOTIVO_MINIMO = 10;
 
-const CLASE_CAMPO = 'w-full min-h-10 dark:[color-scheme:dark] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30 disabled:opacity-50';
-
 let siguienteId = 0;
 
 function nodo(etiqueta, clase, texto) {
@@ -20,16 +18,16 @@ function campo({ etiqueta, tipo = 'text', valor = '', opciones, ayuda, ...atribu
   const el = nodo('div', 'relative');
   const input = document.createElement(opciones ? 'select' : tipo === 'textarea' ? 'textarea' : 'input');
   input.id = `edicion-campo-${siguienteId++}`;
-  input.className = CLASE_CAMPO;
+  input.className = 'input';
   if (opciones) opciones.forEach(([v, texto]) => input.add(new Option(texto, v)));
   else if (tipo !== 'textarea') input.type = tipo;
   Object.entries(atributos).forEach(([k, v]) => input.setAttribute(k, v));
   const inicial = String(valor ?? '');
   if (tipo !== 'file') input.value = inicial;
-  const label = nodo('label', 'block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1', etiqueta);
+  const label = nodo('label', 'label', etiqueta);
   label.htmlFor = input.id;
   el.append(label, input);
-  if (ayuda) el.append(nodo('p', 'mt-1 text-[11px] text-slate-500 dark:text-slate-400', ayuda));
+  if (ayuda) el.append(nodo('p', 'hint', ayuda));
   return { el, input, cambio: () => (tipo === 'file' ? input.files.length > 0 : input.value.trim() !== inicial.trim()) };
 }
 
@@ -48,20 +46,20 @@ function numero(input) {
 //   textoGuardar, peligro     aspecto del botón principal
 function abrir({ titulo, resumen, cuerpo, faltantes = () => [], guardar, alGuardar, textoGuardar = 'Guardar cambios', peligro = false }) {
   const focoAnterior = document.activeElement;
-  const fondo = nodo('div', 'fixed inset-0 z-[70] bg-black/70 flex items-center justify-center p-4');
+  const fondo = nodo('div', 'modal !z-[70]');
   fondo.id = 'modal-edicion';
-  const caja = nodo('div', 'w-full max-w-2xl max-h-[92vh] flex flex-col rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 shadow-2xl');
+  const caja = nodo('div', 'modal-box max-w-2xl');
   caja.setAttribute('role', 'dialog');
   caja.setAttribute('aria-modal', 'true');
   caja.setAttribute('aria-labelledby', 'edicion-titulo');
 
-  const cabecera = nodo('div', 'px-6 pt-5 pb-3 border-b border-slate-200 dark:border-slate-700');
-  const h = nodo('h3', 'text-lg font-bold', titulo);
+  const cabecera = nodo('div', 'flex-none border-b border-line px-5 py-3.5');
+  const h = nodo('h2', 'modal-title', titulo);
   h.id = 'edicion-titulo';
   cabecera.append(h);
-  if (resumen) cabecera.append(nodo('p', 'mt-1 text-sm text-slate-600 dark:text-slate-300', resumen));
+  if (resumen) cabecera.append(nodo('p', 'mt-1 text-ink-2', resumen));
 
-  const contenido = nodo('div', 'px-6 py-4 space-y-4 overflow-y-auto');
+  const contenido = nodo('div', 'modal-body');
   if (cuerpo) contenido.append(cuerpo);
 
   const motivo = campo({ etiqueta: 'Motivo del cambio (queda en el Kardex)', tipo: 'textarea', rows: 2, maxlength: 300, placeholder: cuerpo ? 'Ej. Se digitó mal la cantidad de la factura' : 'Ej. Ya no se trabaja este producto' });
@@ -70,19 +68,18 @@ function abrir({ titulo, resumen, cuerpo, faltantes = () => [], guardar, alGuard
   pin.input.id = 'edicion-pin';
   motivo.el.querySelector('label').htmlFor = 'edicion-motivo';
   pin.el.querySelector('label').htmlFor = 'edicion-pin';
-  motivo.input.classList.add('placeholder:text-slate-500', 'dark:placeholder:text-slate-400');
   motivo.el.classList.add('sm:col-span-2');
-  const autorizacion = nodo('div', `grid grid-cols-1 sm:grid-cols-3 gap-4 ${cuerpo ? 'pt-4 border-t border-slate-200 dark:border-slate-700' : ''}`);
+  const autorizacion = nodo('div', `grid grid-cols-1 sm:grid-cols-3 gap-4 ${cuerpo ? 'border-t border-line pt-4' : ''}`);
   autorizacion.append(motivo.el, pin.el);
   contenido.append(autorizacion);
 
-  const pie = nodo('div', 'px-6 pt-3 pb-5 border-t border-slate-200 dark:border-slate-700 space-y-3');
-  const aviso = nodo('div', 'text-sm');
+  const pie = nodo('div', 'flex flex-none flex-wrap items-end justify-between gap-3 border-t border-line px-5 py-3');
+  const aviso = nodo('div', 'min-w-0 flex-1 basis-60');
   aviso.id = 'edicion-falta';
   aviso.setAttribute('aria-live', 'polite');
-  const botones = nodo('div', 'flex justify-end gap-3');
-  const btnCancelar = nodo('button', 'min-h-10 px-4 rounded-xl text-sm font-bold border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition', 'Cancelar');
-  const btnGuardar = nodo('button', `min-h-10 px-5 rounded-xl text-sm font-bold text-white transition ${peligro ? 'bg-rose-700 hover:bg-rose-800' : 'bg-emerald-700 hover:bg-emerald-800'} aria-disabled:opacity-60`, textoGuardar);
+  const botones = nodo('div', 'ml-auto flex gap-2');
+  const btnCancelar = nodo('button', 'btn btn-secondary', 'Cancelar');
+  const btnGuardar = nodo('button', `btn ${peligro ? 'btn-danger' : 'btn-primary'}`, textoGuardar);
   btnCancelar.type = btnGuardar.type = 'button';
   btnCancelar.id = 'edicion-cancelar';
   btnGuardar.id = 'edicion-guardar';
@@ -110,14 +107,14 @@ function abrir({ titulo, resumen, cuerpo, faltantes = () => [], guardar, alGuard
     btnGuardar.setAttribute('aria-disabled', String(falta.length > 0 || guardando));
     aviso.replaceChildren();
     if (errorServidor) {
-      aviso.append(nodo('p', 'font-bold text-rose-700 dark:text-rose-300', `⚠️ ${errorServidor}`));
+      aviso.append(nodo('p', 'font-medium text-danger', errorServidor));
     } else if (falta.length > 0) {
-      aviso.append(nodo('p', 'font-bold text-amber-800 dark:text-amber-300', 'Para guardar falta:'));
-      const ul = nodo('ul', 'list-disc pl-5 text-amber-800 dark:text-amber-300');
+      aviso.append(nodo('p', 'font-medium', 'Para guardar falta:'));
+      const ul = nodo('ul', 'list-disc pl-5 text-ink-2');
       falta.forEach((f) => ul.append(nodo('li', '', f.texto)));
       aviso.append(ul);
     } else {
-      aviso.append(nodo('p', 'font-bold text-emerald-700 dark:text-emerald-400', '✓ Todo listo para guardar'));
+      aviso.append(nodo('p', 'font-medium text-ok', 'Todo listo para guardar'));
     }
   }
 
@@ -209,8 +206,8 @@ function rejilla(...elementos) {
 
 // Casilla "anular todo", para ventas y compras.
 function casilla(texto) {
-  const el = nodo('label', 'flex items-start gap-3 rounded-xl border border-rose-300 dark:border-rose-800 px-4 py-3 text-sm font-bold text-rose-800 dark:text-rose-300 cursor-pointer');
-  const input = nodo('input', 'mt-0.5 w-4 h-4 shrink-0');
+  const el = nodo('label', 'flex cursor-pointer items-start gap-3 rounded border border-danger/40 px-3.5 py-2.5 font-medium text-danger');
+  const input = nodo('input', 'mt-0.5 h-4 w-4 flex-none');
   input.type = 'checkbox';
   input.id = 'edicion-anular';
   el.append(input, nodo('span', '', texto));
