@@ -253,8 +253,36 @@ async function llamarRpcConVariantes(nombreRpc, variantes) {
   return resultado
 }
 
+// Cliente escrito en el POS sin internet: su id ya viene en la venta. Si
+// otro intento (u otra venta del mismo cliente) ya lo creó, no hace nada.
+async function registrarClienteNuevo(payload) {
+  if (payload.cliente_nuevo) {
+    const { error } = await supabaseQueue.from('clientes').upsert([payload.cliente_nuevo], { onConflict: 'id', ignoreDuplicates: true })
+    if (error) return { error }
+  }
+  return completarNitPendiente(payload.cliente_nit)
+}
+
+// NIT agregado sin internet a un cliente que no tenía. Un corte de red se
+// reintenta con la venta; si el servidor lo rechaza (otro cliente ya usa ese
+// NIT), la venta se registra igual: el NIT no vale perder una venta cobrada.
+async function completarNitPendiente(clienteNit) {
+  if (!clienteNit) return { error: null }
+  const { error } = await supabaseQueue.rpc('completar_nit_cliente', { p_cliente_id: clienteNit.id, p_nit: clienteNit.nit })
+  if (error && !error.code) return { error }
+  if (error) console.warn('No se agregó el NIT al cliente:', error.message)
+  if (!error || error.code === 'P0001') {
+    try {
+      await window.CampoAltoDB.clientes.update(clienteNit.id, error ? { nit: 'CF', nit_pendiente: false } : { nit_pendiente: false })
+    } catch (e) { /* caché local: se corrige al sincronizar el catálogo */ }
+  }
+  return { error: null }
+}
+
 async function sincronizarVenta(item, usuarioId) {
   const p = item.payload
+  const { error: errorCliente } = await registrarClienteNuevo(p)
+  if (errorCliente) return { error: errorCliente }
   const legado = {
     p_items: p.items,
     p_cliente_id: p.cliente_id || null,
@@ -545,4 +573,5 @@ window.SyncQueue = {
   reclamarItem,
   finalizarItem,
   llamarRpcConVariantes,
+  registrarClienteNuevo,
 }

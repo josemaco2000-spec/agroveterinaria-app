@@ -266,7 +266,7 @@ async function cargarInventario() {
             })
         }
 
-        const { data: productos, error } = await supabase
+        const { data: todos, error } = await supabase
             .from('productos')
             .select(`
                 *,
@@ -275,6 +275,9 @@ async function cargarInventario() {
             .order('created_at', { ascending: false })
 
         if (error) throw error
+
+        // Los eliminados quedan de baja en la base, sin borrar su historial (migración 40).
+        const productos = (todos || []).filter(p => p.activo !== false)
 
         if (countBadge) {
             countBadge.textContent = `${productos ? productos.length : 0} productos`
@@ -345,7 +348,7 @@ async function cargarInventario() {
                     Q${costoFormateado}
                 </td>
                 <td class="p-3.5 text-center">
-                    <div class="flex items-center justify-center gap-2">
+                    <div class="flex flex-wrap items-center justify-center gap-2">
                         <button class="btn-abrir-presentaciones bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow transition inline-flex items-center gap-1"
                                 data-id="${prod.id}"
                                 data-nombre="${prod.nombre}"
@@ -353,6 +356,12 @@ async function cargarInventario() {
                         </button>
                         <button class="btn-abrir-kardex bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow transition inline-flex items-center gap-1" data-id="${prod.id}" data-nombre="${prod.nombre}">
                             📋 Lotes / Kardex
+                        </button>
+                        <button class="btn-editar-producto bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/40 text-xs font-bold px-3 py-1.5 rounded-xl transition" data-id="${prod.id}">
+                            ✏️ Editar
+                        </button>
+                        <button class="btn-eliminar-producto bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 text-xs font-bold px-3 py-1.5 rounded-xl transition" data-id="${prod.id}">
+                            🗑️ Eliminar
                         </button>
                     </div>
                 </td>
@@ -372,6 +381,13 @@ async function cargarInventario() {
         })
     })
 
+        tbody.querySelectorAll('.btn-editar-producto').forEach(btn => {
+            btn.addEventListener('click', () => editarProducto(productos.find(p => p.id === btn.getAttribute('data-id'))))
+        })
+        tbody.querySelectorAll('.btn-eliminar-producto').forEach(btn => {
+            btn.addEventListener('click', () => eliminarProducto(productos.find(p => p.id === btn.getAttribute('data-id'))))
+        })
+
         tbody.querySelectorAll('.btn-abrir-kardex').forEach(btn => {
             btn.addEventListener('click', () => {
                 abrirModalKardex(btn.getAttribute('data-id'), btn.getAttribute('data-nombre'))
@@ -385,6 +401,69 @@ async function cargarInventario() {
             tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-red-500 font-semibold">Error al cargar productos: ${err.message || err}</td></tr>`
         }
     }
+}
+
+// ----------------------------------------------------
+// EDITAR / ELIMINAR PRODUCTO (con PIN y motivo, ver edicion.js)
+// ----------------------------------------------------
+function costoDe(prod) {
+    const costo = Array.isArray(prod.productos_costos) ? prod.productos_costos[0] : prod.productos_costos
+    return Number(costo?.precio_costo) || 0
+}
+
+function editarProducto(prod) {
+    const { abrir, campo, numero, rejilla } = window.Edicion
+    const unidades = [...document.getElementById('prod-unidad').options].map(o => [o.value, o.textContent.trim()])
+    if (!unidades.some(([v]) => v === prod.unidad_base)) unidades.unshift([prod.unidad_base, prod.unidad_base])
+
+    const nombre = campo({ etiqueta: 'Nombre', valor: prod.nombre, maxlength: 150 })
+    const codigo = campo({ etiqueta: 'Código de barras', valor: prod.codigo_barras, maxlength: 60 })
+    const categoria = campo({ etiqueta: 'Categoría', valor: prod.categoria || 'General', autocomplete: 'off', maxlength: 60 })
+    const costo = campo({ etiqueta: 'Costo por unidad base (Q)', tipo: 'number', valor: costoDe(prod).toFixed(2), min: 0, step: '0.01' })
+    const unidad = campo({ etiqueta: 'Unidad base', valor: prod.unidad_base, opciones: unidades, ayuda: 'Solo cambia el nombre de la unidad; las existencias no se convierten.' })
+    const iva = campo({ etiqueta: 'IVA', valor: String(prod.es_afecto_iva !== false), opciones: [['true', 'Afecto a IVA'], ['false', 'Exento de IVA']] })
+    const imagen = campo({ etiqueta: 'Cambiar imagen', tipo: 'file', accept: 'image/*' })
+    const selector = window.ProductoComun.crearSelectorCategoria(categoria.input, supabase)
+    selector.recargar()
+    const todos = [nombre, codigo, categoria, costo, unidad, iva, imagen]
+
+    abrir({
+        titulo: '✏️ Editar producto',
+        resumen: `${prod.nombre}. El precio de venta se cambia en Presentaciones y las existencias en Kardex → Ajuste.`,
+        cuerpo: rejilla(...todos.map(c => c.el)),
+        faltantes: () => [
+            ...(nombre.input.value.trim() ? [] : [{ texto: 'Escribir el nombre del producto', campo: nombre.input }]),
+            ...(categoria.input.value.trim() ? [] : [{ texto: 'Elegir la categoría', campo: categoria.input }]),
+            ...(numero(costo.input) === null ? [{ texto: 'Escribir un costo válido (0 o más)', campo: costo.input }] : []),
+            ...(todos.some(c => c.cambio()) ? [] : [{ texto: 'Cambiar al menos un dato del producto', campo: nombre.input }]),
+        ],
+        guardar: async ({ pin, motivo }) => {
+            const cambios = {}
+            if (nombre.cambio()) cambios.nombre = nombre.input.value.trim()
+            if (codigo.cambio()) cambios.codigo_barras = codigo.input.value.trim()
+            if (categoria.cambio()) cambios.categoria = selector.valor()
+            if (costo.cambio()) cambios.precio_costo = numero(costo.input)
+            if (unidad.cambio()) cambios.unidad_base = unidad.input.value
+            if (iva.cambio()) cambios.es_afecto_iva = iva.input.value === 'true'
+            if (imagen.cambio()) cambios.imagen_url = await window.ProductoComun.subirImagenProducto(supabase, imagen.input.files[0])
+            return supabase.rpc('editar_producto', { p_producto_id: prod.id, p_cambios: cambios, p_pin: pin, p_motivo: motivo })
+        },
+        alGuardar: cargarInventario
+    })
+}
+
+function eliminarProducto(prod) {
+    const stock = Number(prod.stock_base) || 0
+    window.Edicion.abrir({
+        titulo: '🗑️ Eliminar producto',
+        resumen: `"${prod.nombre}" dejará de aparecer en inventario, compras y ventas. `
+            + (stock > 0 ? `Las ${formatearPeso(stock, prod.unidad_base)} en existencia saldrán del inventario con este motivo. ` : '')
+            + 'Sus ventas, compras y Kardex se conservan.',
+        textoGuardar: 'Eliminar producto',
+        peligro: true,
+        guardar: ({ pin, motivo }) => supabase.rpc('eliminar_producto', { p_producto_id: prod.id, p_pin: pin, p_motivo: motivo }),
+        alGuardar: cargarInventario
+    })
 }
 
 // ----------------------------------------------------
@@ -540,6 +619,19 @@ async function cargarLotesDeProducto(productoId) {
     }
 }
 
+const TIPOS_KARDEX = {
+    ENTRADA_COMPRA: ['+', '📥 ENTRADA COMPRA'],
+    AJUSTE_ENTRADA: ['+', '➕ AJUSTE ENTRADA'],
+    AJUSTE_POSITIVO: ['+', '➕ AJUSTE ENTRADA'],
+    TRASLADO_ENTRADA: ['+', '📦 TRASLADO ENTRADA'],
+    SALIDA_VENTA: ['-', '📤 SALIDA VENTA (FEFO)'],
+    TRASLADO_SALIDA: ['-', '📦 TRASLADO SALIDA'],
+    AJUSTE_SALIDA: ['-', '➖ AJUSTE SALIDA'],
+    AJUSTE_NEGATIVO: ['-', '➖ AJUSTE SALIDA'],
+    MERMA_VENCIDO: ['-', '⚠️ MERMA / VENCIDO'],
+    EDICION: ['', '✏️ EDICIÓN'],
+}
+
 // Cargar Historial Kardex
 async function cargarKardexDeProducto(productoId) {
     tablaMovimientosKardex.innerHTML = '<tr><td colspan="4" class="p-3 text-center text-gray-400">Cargando Kardex...</td></tr>'
@@ -568,10 +660,10 @@ async function cargarKardexDeProducto(productoId) {
         let movsHtml = ''
         movs.forEach(m => {
             const fechaStr = new Date(m.created_at).toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' })
-            const esEntrada = m.tipo_movimiento === 'ENTRADA_COMPRA'
-            const badgeTipo = esEntrada 
-                ? '<span class="text-green-700 font-bold">📥 ENTRADA COMPRA</span>'
-                : '<span class="text-red-600 font-bold">📤 SALIDA VENTA (FEFO)</span>'
+            const [signo, etiqueta] = TIPOS_KARDEX[m.tipo_movimiento] || ['', m.tipo_movimiento]
+            const color = signo === '+' ? 'text-green-700' : signo === '-' ? 'text-red-600' : 'text-slate-500 dark:text-slate-400'
+            const badgeTipo = `<span class="${color} font-bold">${etiqueta}</span>`
+                + (m.observaciones ? `<div class="mt-0.5 text-slate-500 dark:text-slate-400">${window.Edicion.escapar(m.observaciones)}</div>` : '')
 
             const numLote = m.lotes?.numero_lote || '--'
 
@@ -580,8 +672,8 @@ async function cargarKardexDeProducto(productoId) {
                     <td class="p-3 text-gray-500 font-mono">${fechaStr}</td>
                     <td class="p-3">${badgeTipo}</td>
                     <td class="p-3 font-mono font-medium text-gray-700">${numLote}</td>
-                    <td class="p-3 text-right font-extrabold ${esEntrada ? 'text-green-700' : 'text-red-600'}">
-                        ${esEntrada ? '+' : '-'}${m.cantidad}
+                    <td class="p-3 text-right font-extrabold ${color}">
+                        ${signo}${m.cantidad}
                     </td>
                 </tr>
             `
@@ -597,11 +689,12 @@ async function cargarKardexDeProducto(productoId) {
 async function cargarPresentaciones(productoId) {
     tablaPresentaciones.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-gray-500">Cargando presentaciones...</td></tr>'
 
-    const { data: presentaciones, error } = await supabase
+    const { data, error } = await supabase
         .from('presentaciones')
         .select('*')
         .eq('producto_id', productoId)
         .order('created_at', { ascending: true })
+    const presentaciones = (data || []).filter(p => p.usable_en_venta !== false)
 
     if (error) {
         console.error("Error al cargar presentaciones:", error)
@@ -627,6 +720,9 @@ async function cargarPresentaciones(productoId) {
                 <td class="p-3 font-mono text-gray-600">${pres.factor_conversion}</td>
                 <td class="p-3 font-bold text-green-700">Q${precioFormateado}</td>
                 <td class="p-3 text-center">
+                    <button class="btn-editar-pres bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold px-2.5 py-1 rounded transition" data-id="${pres.id}">
+                        ✏️ Editar
+                    </button>
                     <button class="btn-eliminar-pres bg-red-100 hover:bg-red-200 text-red-700 text-xs font-semibold px-2.5 py-1 rounded transition inline-flex items-center gap-1" data-id="${pres.id}">
                         🗑️ Eliminar
                     </button>
@@ -638,12 +734,10 @@ async function cargarPresentaciones(productoId) {
     tablaPresentaciones.innerHTML = presentacionesHtml
 
     tablaPresentaciones.querySelectorAll('.btn-eliminar-pres').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const presId = btn.getAttribute('data-id')
-            if (confirm("¿Estás seguro de eliminar esta presentación de venta?")) {
-                await eliminarPresentacion(presId)
-            }
-        })
+        btn.addEventListener('click', () => eliminarPresentacion(presentaciones.find(p => p.id === btn.getAttribute('data-id')), presentaciones.length))
+    })
+    tablaPresentaciones.querySelectorAll('.btn-editar-pres').forEach(btn => {
+        btn.addEventListener('click', () => editarPresentacion(presentaciones.find(p => p.id === btn.getAttribute('data-id'))))
     })
 }
 
@@ -692,21 +786,48 @@ formPresentacion?.addEventListener('submit', async (e) => {
     }
 })
 
-// Eliminar presentación
-async function eliminarPresentacion(presId) {
-    try {
-        const { error } = await supabase
-            .from('presentaciones')
-            .delete()
-            .eq('id', presId)
+function editarPresentacion(pres) {
+    const { abrir, campo, numero, rejilla } = window.Edicion
+    const productoId = productoSeleccionadoId
+    const nombre = campo({ etiqueta: 'Nombre de la presentación', valor: pres.nombre_presentacion, maxlength: 100 })
+    const factor = campo({ etiqueta: `Factor (¿cuántas ${productoUnidadBase || 'unidades base'} contiene?)`, tipo: 'number', valor: Number(pres.factor_conversion), min: 0, step: 'any' })
+    const precio = campo({ etiqueta: 'Precio de venta (Q)', tipo: 'number', valor: Number(pres.precio_venta).toFixed(2), min: 0, step: '0.01' })
+    const todos = [nombre, precio, factor]
 
-        if (error) throw error
+    abrir({
+        titulo: '✏️ Editar presentación',
+        resumen: `${presProductoNombre.textContent} — ${pres.nombre_presentacion}`,
+        cuerpo: rejilla(...todos.map(c => c.el)),
+        faltantes: () => [
+            ...(nombre.input.value.trim() ? [] : [{ texto: 'Escribir el nombre de la presentación', campo: nombre.input }]),
+            ...(numero(precio.input) === null ? [{ texto: 'Escribir un precio válido (0 o más)', campo: precio.input }] : []),
+            ...(numero(factor.input) ? [] : [{ texto: 'Escribir un factor mayor a 0', campo: factor.input }]),
+            ...(todos.some(c => c.cambio()) ? [] : [{ texto: 'Cambiar al menos un dato de la presentación', campo: nombre.input }]),
+        ],
+        guardar: ({ pin, motivo }) => {
+            const cambios = {}
+            if (nombre.cambio()) cambios.nombre = nombre.input.value.trim()
+            if (precio.cambio()) cambios.precio = numero(precio.input)
+            if (factor.cambio()) cambios.factor = numero(factor.input)
+            return supabase.rpc('editar_presentacion', { p_presentacion_id: pres.id, p_cambios: cambios, p_pin: pin, p_motivo: motivo })
+        },
+        alGuardar: () => cargarPresentaciones(productoId)
+    })
+}
 
-        await cargarPresentaciones(productoSeleccionadoId)
-    } catch (err) {
-        console.error("Error eliminando presentación:", err)
-        alert("Error al eliminar la presentación: " + (err.message || err))
-    }
+// Se da de baja, no se borra: con ventas registradas la base no permite
+// borrarla, y sin ellas asegurarPresentacionesDefecto() la volvía a crear.
+function eliminarPresentacion(pres, cuantas) {
+    const productoId = productoSeleccionadoId
+    window.Edicion.abrir({
+        titulo: '🗑️ Eliminar presentación',
+        resumen: `"${pres.nombre_presentacion}" dejará de venderse.`
+            + (cuantas === 1 ? ' Es la única: el producto no aparecerá en ventas hasta que agregues otra.' : ''),
+        textoGuardar: 'Eliminar presentación',
+        peligro: true,
+        guardar: ({ pin, motivo }) => supabase.rpc('eliminar_presentacion', { p_presentacion_id: pres.id, p_pin: pin, p_motivo: motivo }),
+        alGuardar: () => cargarPresentaciones(productoId)
+    })
 }
 
 // ----------------------------------------------------
@@ -809,7 +930,7 @@ async function cargarProductosTraslado() {
 
     const { data, error } = await supabase
         .from('productos')
-        .select('id, nombre, unidad_base')
+        .select('*')
         .order('nombre', { ascending: true })
 
     if (error) {
@@ -817,7 +938,7 @@ async function cargarProductosTraslado() {
         return
     }
 
-    productosTrasladoCache = data || []
+    productosTrasladoCache = (data || []).filter(p => p.activo !== false)
     let optionsHtml = '<option value="">-- Seleccionar producto --</option>'
     productosTrasladoCache.forEach(p => {
         optionsHtml += `<option value="${p.id}">${p.nombre} (${p.unidad_base})</option>`
@@ -838,7 +959,7 @@ selectProductoTraslado?.addEventListener('change', async (e) => {
         const prodObj = productosTrasladoCache.find(p => p.id === prodId)
         let optionsHtml = `<option value="1">Unidad Base (${prodObj?.unidad_base || 'unidad'}) x1</option>`
         if (presentaciones) {
-            presentaciones.forEach(pres => {
+            presentaciones.filter(pres => pres.usable_en_venta !== false).forEach(pres => {
                 optionsHtml += `<option value="${pres.factor_conversion}">${pres.nombre_presentacion} (x${pres.factor_conversion})</option>`
             })
         }

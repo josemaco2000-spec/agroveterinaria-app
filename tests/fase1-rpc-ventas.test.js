@@ -157,6 +157,58 @@ async function main() {
     const desc = await venta(db, CAJERO_A, { items: [item(p, { cantidad: 2, precio: 10, descuento: 10 })], autor: CAJERO_A })
     const detDesc = await uno(db, `SELECT subtotal::float, descuento_porcentaje::float FROM detalle_ventas WHERE venta_id = $1`, [desc.id])
     assert(detDesc.subtotal === 18 && detDesc.descuento_porcentaje === 10, 'El descuento aplicado offline se conserva (2 x Q10 - 10% = Q18)')
+
+    // Migración 38: precio rebajado en quetzales -> porcentaje con 10 decimales.
+    for (const [normal, rebajado, cantidad] of [[75, 67.75, 4], [850, 799.99, 10], [4321.5, 4000.01, 3]]) {
+      const q = await crearProducto(db, { nombre: 'Prod Mayorista', precio: normal })
+      const descuento = Number(((1 - rebajado / normal) * 100).toFixed(10))
+      const m = await venta(db, CAJERO_A, { items: [item(q, { cantidad, precio: normal, descuento })], origen: 'online' })
+      const t = await uno(db, `SELECT total::float FROM ventas WHERE id = $1`, [m.id])
+      assert(t.total === Number((rebajado * cantidad).toFixed(2)), `Q${normal} a Q${rebajado} x ${cantidad} se cobra exacto (Q${t.total})`)
+    }
+    // Total final de toda la venta: 3 x Q10 por Q25 (Q8.3333... c/u).
+    {
+      const q = await crearProducto(db, { nombre: 'Prod Total', precio: 10 })
+      const m = await venta(db, CAJERO_A, { items: [item(q, { cantidad: 3, precio: 10, descuento: 16.6666666667 })], origen: 'online' })
+      const t = await uno(db, `SELECT v.total::text, d.subtotal::text FROM ventas v JOIN detalle_ventas d ON d.venta_id = v.id WHERE v.id = $1`, [m.id])
+      assert(t.total === '25.00' && t.subtotal === '25.00', 'Total final Q25.00 por 3 x Q10: cabecera y detalle exactos')
+    }
+    // Cliente escrito en el POS sin internet: un cajero puede subirlo y repetir el intento.
+    {
+      const id = uuid()
+      const subir = () => consultarComo(db, CAJERO_A, `INSERT INTO clientes (id, nombre, nit) VALUES ($1, 'Nuevo', '123-4') ON CONFLICT (id) DO NOTHING`, [id])
+      await subir()
+      const otra = await intentar(subir)
+      const q = await crearProducto(db, { nombre: 'Prod NIT' })
+      const m = await venta(db, CAJERO_A, { items: [item(q, { cantidad: 1 })], autor: CAJERO_A, cliente: id })
+      const t = await uno(db, `SELECT c.nit FROM ventas v JOIN clientes c ON c.id = v.cliente_id WHERE v.id = $1`, [m.id])
+      assert(otra.ok && t.nit === '123-4', 'El cajero sube el cliente nuevo (reintento sin duplicar) y la venta queda con su NIT')
+    }
+    // Migración 39: completar el NIT de un cliente que ya existe.
+    {
+      // La migración 05 del repo dejó una política abierta que producción no tenía con
+      // ese nombre (ver la 20): se quita para probar los permisos que dejó la 20.
+      await db.exec('DROP POLICY IF EXISTS "Clientes operables" ON clientes; CREATE POLICY "Leer clientes" ON clientes FOR SELECT TO authenticated USING (true)')
+      const [sin, con, otro] = [uuid(), uuid(), uuid()]
+      await db.query(`INSERT INTO clientes (id, nombre, nit, limite_credito, saldo_actual) VALUES
+        ($1, 'Sin NIT', 'CF', 50, 5), ($2, 'Con NIT', '900100-K', 0, 0), ($3, 'Otro', NULL, 0, 0)`, [sin, con, otro])
+      const completar = (quien, id, nit) => intentar(() => consultarComo(db, quien, 'SELECT * FROM completar_nit_cliente($1, $2)', [id, nit]))
+      const directo = await consultarComo(db, CAJERO_A, `UPDATE clientes SET nit = '1-1' WHERE id = $1 RETURNING id`, [sin])
+      assert(directo.rows.length === 0, 'El cajero sigue sin poder modificar clientes directamente')
+      const r = await completar(CAJERO_A, sin, ' 765432-1 ')
+      const c = await uno(db, 'SELECT nit, nombre, limite_credito::int AS l, saldo_actual::int AS s FROM clientes WHERE id = $1', [sin])
+      assert(r.ok && r.valor.rows[0].nit === '765432-1' && c.nit === '765432-1' && c.nombre === 'Sin NIT' && c.l === 50 && c.s === 5, 'El cajero completa el NIT y nada más cambia')
+      assert((await completar(CAJERO_B, sin, '7654321')).ok, 'Repetirlo con el mismo NIT no da error')
+      const cambiar = await completar(ADMIN, sin, '111222')
+      assert(!cambiar.ok && /ya tiene otro NIT/.test(cambiar.error.message), 'No reemplaza un NIT existente')
+      const repetido = await completar(CAJERO_A, otro, '900100k')
+      assert(!repetido.ok && /a nombre de Con NIT/.test(repetido.error.message), 'Rechaza el NIT de otro cliente, aunque esté escrito distinto')
+      const malos = []
+      for (const n of ['', 'CF', '55X4', 'K', '<b>1</b>']) malos.push((await completar(CAJERO_A, otro, n)).ok)
+      assert(malos.every((aceptado) => !aceptado), 'Rechaza NIT vacíos o mal escritos')
+      assert(!(await completar(null, otro, '333444')).ok && !(await completar(uuid(), otro, '333444')).ok, 'Sin sesión, o sin perfil, no se puede')
+      assert(!(await completar(CAJERO_A, uuid(), '333444')).ok, 'Cliente inexistente: error')
+    }
   }
 
   // --- 9-10: idempotencia y varios dispositivos ---

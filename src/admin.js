@@ -73,7 +73,7 @@ async function cargarVentasYGanancias() {
 
         if (error) throw error
 
-        todasLasVentas = ventasData || []
+        todasLasVentas = (ventasData || []).filter(v => !v.anulada_en)
         procesarYRenderizarDashboard()
 
     } catch (err) {
@@ -96,7 +96,7 @@ async function cargarCompras() {
             .order('created_at', { ascending: false })
 
         if (!error && comprasData) {
-            todasLasCompras = comprasData
+            todasLasCompras = comprasData.filter(c => !c.anulada_en)
             procesarYRenderizarDashboard()
         }
     } catch (err) {
@@ -372,12 +372,12 @@ async function cargarAlertaStockBajo() {
     try {
         const { data: prodsBajos, error } = await supabase
             .from('productos')
-            .select('id, nombre, stock_base, unidad_base')
+            .select('*')
             .lte('stock_base', 10)
 
         if (error) throw error
 
-        const count = prodsBajos ? prodsBajos.length : 0
+        const count = (prodsBajos || []).filter(p => p.activo !== false).length
         document.getElementById('stat-stock').textContent = `${count} productos`
         document.getElementById('stat-stock-sub').textContent = count > 0
             ? `${count} ítems con stock ≤ 10`

@@ -128,7 +128,7 @@ async function cargarCatalogoPrecios() {
 
         if (error) throw error
 
-        catalogoPresentaciones = data || []
+        catalogoPresentaciones = (data || []).filter(p => p.usable_en_venta !== false)
         renderizarPrecios('')
     } catch (err) {
         console.error("Error al cargar presentaciones para consulta de precio:", err)

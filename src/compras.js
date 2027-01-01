@@ -93,12 +93,12 @@ async function cargarProductos() {
     try {
         const { data: productos, error } = await supabase
             .from('productos')
-            .select('id, nombre, unidad_base')
+            .select('*')
             .order('nombre', { ascending: true })
 
         if (error) throw error
 
-        listProductos = productos || []
+        listProductos = (productos || []).filter(p => p.activo !== false)
         renderOpcionesProductos()
     } catch (err) {
         console.error("Error cargando productos:", err)
@@ -166,11 +166,18 @@ async function cargarCompras() {
                         <button class="btn-ver-detalle bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-bold px-3 py-1.5 rounded-xl border border-slate-700 transition text-xs inline-flex items-center gap-1" data-id="${c.id}">
                             👁️ Ver Renglones
                         </button>
+                        ${c.anulada_en
+                            ? '<span class="inline-block ml-2 text-xs font-bold text-rose-700 dark:text-rose-300">Anulada</span>'
+                            : `<button class="btn-editar-compra ml-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/40 font-bold px-3 py-1.5 rounded-xl transition text-xs" data-id="${c.id}">✏️ Editar</button>`}
                     </td>
                 </tr>
             `
         })
         tbody.innerHTML = comprasHtml
+
+        tbody.querySelectorAll('.btn-editar-compra').forEach(btn => {
+            btn.addEventListener('click', () => editarCompra(compras.find(c => c.id === btn.getAttribute('data-id'))))
+        })
 
         // Event listener delegado
         tbody.querySelectorAll('.btn-ver-detalle').forEach(btn => {
@@ -307,7 +314,7 @@ async function abrirDetalleCompra(compraId) {
             detallesHtml += `
                 <tr class="hover:bg-gray-50">
                     <td class="p-3 font-semibold text-gray-800">${d.productos?.nombre || 'Producto eliminado'}</td>
-                    <td class="p-3 font-mono font-bold text-gray-600">${d.lotes?.numero_lote || '--'}</td>
+                    <td class="p-3 font-mono font-bold text-gray-600">${d.numero_lote || d.lotes?.numero_lote || '--'}</td>
                     <td class="p-3 text-right font-bold text-gray-700">${d.cantidad} ${d.productos?.unidad_base || ''}</td>
                     <td class="p-3 text-right text-gray-600">Q${Number(d.precio_costo_unitario).toFixed(2)}</td>
                     <td class="p-3 text-right font-extrabold text-blue-700">Q${subtotal.toFixed(2)}</td>
@@ -320,6 +327,99 @@ async function abrirDetalleCompra(compraId) {
         console.error("Error al cargar detalles de la compra:", err.message || err, err)
         generalEl.innerHTML = `<span class="text-red-500">Error cargando detalles: ${err.message || 'Error desconocido'}</span>`
     }
+}
+
+// 5B. Editar o anular una compra (con PIN y motivo, ver edicion.js)
+async function editarCompra(compra) {
+    const { abrir, campo, numero, rejilla, casilla, nodo } = window.Edicion
+    const { data, error } = await supabase
+        .from('detalle_compras')
+        .select('*, productos (nombre, unidad_base)')
+        .eq('compra_id', compra.id)
+    if (error) {
+        alert('No se pudieron cargar los renglones de la compra: ' + error.message)
+        return
+    }
+
+    const proveedor = campo({
+        etiqueta: 'Proveedor', valor: compra.proveedor_id || '',
+        opciones: [['', 'Selecciona el proveedor...'], ...listProveedores.map(p => [p.id, p.nombre])]
+    })
+    const comprobante = campo({ etiqueta: 'No. factura / comprobante', valor: compra.no_comprobante, maxlength: 60 })
+    const anular = casilla('Anular toda la compra: sus productos salen del inventario y queda en Q0.00')
+
+    const lineas = (data || []).filter(d => Number(d.cantidad) > 0).map(d => ({
+        d,
+        cantidad: campo({ etiqueta: `Cantidad (${d.productos?.unidad_base || 'unidades'})`, tipo: 'number', valor: Number(d.cantidad), min: 0, step: 'any' }),
+        costo: campo({ etiqueta: 'Costo unitario (Q)', tipo: 'number', valor: Number(d.precio_costo_unitario), min: 0, step: 'any' }),
+        // Las compras viejas no guardaban el lote en el renglón.
+        lote: d.numero_lote ? campo({ etiqueta: 'No. lote', valor: d.numero_lote, maxlength: 60 }) : null,
+        vence: d.fecha_vencimiento ? campo({ etiqueta: 'Vence', tipo: 'date', valor: d.fecha_vencimiento }) : null
+    }))
+
+    const cuerpo = nodo('div', 'space-y-4')
+    cuerpo.append(rejilla(proveedor.el, comprobante.el))
+    lineas.forEach(l => {
+        const caja = nodo('fieldset', 'rounded-2xl border border-slate-200 dark:border-slate-700 p-4')
+        const campos = nodo('div', 'grid grid-cols-2 sm:grid-cols-4 gap-3')
+        campos.append(...[l.cantidad, l.costo, l.lote, l.vence].filter(Boolean).map(c => c.el))
+        caja.append(nodo('legend', 'px-2 text-sm font-bold', l.d.productos?.nombre || 'Producto'), campos)
+        cuerpo.append(caja)
+    })
+    const total = nodo('p', 'text-right text-sm font-bold')
+    total.id = 'edicion-total'
+    cuerpo.append(nodo('p', 'text-xs text-slate-500 dark:text-slate-400', 'Para quitar un renglón, pon su cantidad en 0.'), total, anular.el)
+
+    const pintarTotal = () => {
+        const suma = anular.input.checked ? 0 : lineas.reduce((t, l) =>
+            t + Math.round((numero(l.cantidad.input) || 0) * (numero(l.costo.input) || 0) * 100) / 100, 0)
+        total.textContent = `Total: Q${Number(compra.total).toFixed(2)} → Q${suma.toFixed(2)}`
+        cuerpo.querySelectorAll('input:not(#edicion-anular), select').forEach(i => { i.disabled = anular.input.checked })
+    }
+    cuerpo.addEventListener('input', pintarTotal)
+    pintarTotal()
+
+    const camposDe = l => [l.cantidad, l.costo, l.lote, l.vence].filter(Boolean)
+    abrir({
+        titulo: '✏️ Editar compra',
+        resumen: `Comprobante ${compra.no_comprobante || 'S/N'} del ${new Date(compra.created_at).toLocaleDateString('es-GT')}`,
+        cuerpo,
+        faltantes: () => {
+            if (anular.input.checked) return []
+            const falta = []
+            if (!proveedor.input.value) falta.push({ texto: 'Elegir el proveedor', campo: proveedor.input })
+            if (!comprobante.input.value.trim()) falta.push({ texto: 'Escribir el número de comprobante', campo: comprobante.input })
+            lineas.forEach(l => {
+                const de = ` de ${l.d.productos?.nombre || 'un producto'}`
+                if (numero(l.cantidad.input) === null) falta.push({ texto: 'Escribir la cantidad' + de, campo: l.cantidad.input })
+                if (numero(l.costo.input) === null) falta.push({ texto: 'Escribir el costo' + de, campo: l.costo.input })
+                if (l.lote && !l.lote.input.value.trim()) falta.push({ texto: 'Escribir el número de lote' + de, campo: l.lote.input })
+                if (l.vence && !l.vence.input.value) falta.push({ texto: 'Elegir la fecha de vencimiento' + de, campo: l.vence.input })
+            })
+            if (falta.length === 0 && ![proveedor, comprobante, ...lineas.flatMap(camposDe)].some(c => c.cambio())) {
+                falta.push({ texto: 'Cambiar al menos un dato de la compra', campo: proveedor.input })
+            }
+            return falta
+        },
+        guardar: ({ pin, motivo }) => {
+            const cambios = {}
+            if (anular.input.checked) {
+                cambios.anular = true
+            } else {
+                if (proveedor.cambio()) cambios.proveedor_id = proveedor.input.value
+                if (comprobante.cambio()) cambios.no_comprobante = comprobante.input.value.trim()
+                cambios.items = lineas.filter(l => camposDe(l).some(c => c.cambio())).map(l => ({
+                    id: l.d.id,
+                    ...(l.cantidad.cambio() && { cantidad: numero(l.cantidad.input) }),
+                    ...(l.costo.cambio() && { costo: numero(l.costo.input) }),
+                    ...(l.lote?.cambio() && { numero_lote: l.lote.input.value.trim() }),
+                    ...(l.vence?.cambio() && { fecha_vencimiento: l.vence.input.value })
+                }))
+            }
+            return supabase.rpc('editar_compra', { p_compra_id: compra.id, p_cambios: cambios, p_pin: pin, p_motivo: motivo })
+        },
+        alGuardar: cargarCompras
+    })
 }
 
 // 6. Tabs Toggles

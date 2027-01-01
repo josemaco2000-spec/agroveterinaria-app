@@ -104,6 +104,17 @@ async function probarCompras(navegador, base) {
   console.log('\n==> Compras: nuevo producto dentro de la compra')
   const p = await abrir(navegador, base, 'compras.html', 'light')
   await p.locator('#item-producto-id option[value=p1]').waitFor({ state: 'attached' })
+  for (const id of ['modal-proveedor', 'modal-compra', 'modal-detalle-compra']) {
+    const oculto = !await visible(p, '#' + id)
+    const desvio = await p.evaluate((i) => {
+      const m = document.getElementById(i)
+      m.classList.remove('hidden')
+      const r = m.firstElementChild.getBoundingClientRect()
+      m.classList.add('hidden')
+      return Math.max(Math.abs(r.left + r.width / 2 - m.ownerDocument.documentElement.clientWidth / 2), Math.abs(r.top + r.height / 2 - innerHeight / 2))
+    }, id)
+    assert(oculto && desvio < 12, `${id} inicia oculto y abre centrado`)
+  }
   await p.click('#btn-nuevo-compra')
   await p.selectOption('#compra-proveedor-id', 'prov1')
   await p.fill('#compra-no-comprobante', 'FAC-1')

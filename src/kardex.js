@@ -34,10 +34,10 @@ function poblarDropdownsProductos(productos, selectProd, selectAjusteProd) {
         if (selectProd) {
             const opt = document.createElement('option')
             opt.value = prod.id
-            opt.textContent = prod.nombre
+            opt.textContent = prod.activo === false ? `${prod.nombre} (eliminado)` : prod.nombre
             selectProd.appendChild(opt)
         }
-        if (selectAjusteProd) {
+        if (selectAjusteProd && prod.activo !== false) {
             const optAjuste = document.createElement('option')
             optAjuste.value = prod.id
             optAjuste.textContent = prod.nombre
@@ -76,7 +76,7 @@ async function cargarProductosDropdown() {
 
         const { data: productos, error } = await supabase
             .from('productos')
-            .select('id, nombre')
+            .select('*')
             .order('nombre', { ascending: true })
 
         if (error) throw error
@@ -177,10 +177,19 @@ async function cargarMovimientosKardex() {
 
             switch (m.tipo_movimiento) {
                 case 'ENTRADA_COMPRA':
-                case 'AJUSTE_ENTRADA':
                     badgeTipo = '<span class="inline-block bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/20 text-xs font-bold px-2.5 py-1 rounded-full">📥 ENTRADA COMPRA</span>'
                     signoCantidad = '+'
                     colorCantidad = 'text-emerald-600 dark:text-emerald-400 font-extrabold'
+                    break
+                case 'AJUSTE_ENTRADA':
+                case 'AJUSTE_POSITIVO':
+                    badgeTipo = '<span class="inline-block bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-xs font-bold px-2.5 py-1 rounded-full">➕ AJUSTE ENTRADA</span>'
+                    signoCantidad = '+'
+                    colorCantidad = 'text-emerald-600 dark:text-emerald-400 font-extrabold'
+                    break
+                case 'EDICION':
+                    badgeTipo = '<span class="inline-block bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/20 text-xs font-bold px-2.5 py-1 rounded-full">✏️ EDICIÓN</span>'
+                    colorCantidad = 'text-slate-500 dark:text-slate-400 font-bold'
                     break
                 case 'TRASLADO_ENTRADA':
                     badgeTipo = '<span class="inline-block bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-bold px-2.5 py-1 rounded-full">📦 TRASLADO ENTRADA</span>'
@@ -197,8 +206,13 @@ async function cargarMovimientosKardex() {
                     signoCantidad = '-'
                     colorCantidad = 'text-blue-600 dark:text-blue-400 font-extrabold'
                     break
-                case 'MERMA_VENCIDO':
                 case 'AJUSTE_SALIDA':
+                case 'AJUSTE_NEGATIVO':
+                    badgeTipo = '<span class="inline-block bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 text-xs font-bold px-2.5 py-1 rounded-full">➖ AJUSTE SALIDA</span>'
+                    signoCantidad = '-'
+                    colorCantidad = 'text-rose-600 dark:text-rose-400 font-extrabold'
+                    break
+                case 'MERMA_VENCIDO':
                     badgeTipo = '<span class="inline-block bg-rose-500/10 text-rose-600 dark:text-rose-300 border border-rose-500/20 text-xs font-bold px-2.5 py-1 rounded-full">⚠️ MERMA / VENCIDO</span>'
                     signoCantidad = '-'
                     colorCantidad = 'text-rose-600 dark:text-rose-400 font-extrabold'
@@ -214,7 +228,7 @@ async function cargarMovimientosKardex() {
                 : '<span class="text-slate-400 dark:text-slate-500 italic">Sin lote asignado</span>'
 
             const refDisplay = m.observaciones
-                ? `<span class="text-xs text-slate-600 dark:text-slate-300 italic">${m.observaciones}</span>`
+                ? `<span class="text-xs text-slate-600 dark:text-slate-300 italic">${window.Edicion.escapar(m.observaciones)}</span>`
                 : m.referencia_id
                     ? `<span class="font-mono text-xs text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700">Ref #${m.referencia_id.substring(0, 8)}</span>`
                     : '<span class="text-xs text-slate-400 dark:text-slate-500">Registro automático</span>'

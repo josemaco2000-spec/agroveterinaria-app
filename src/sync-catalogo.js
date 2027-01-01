@@ -41,7 +41,8 @@ async function sincronizarCatalogo(supabase) {
     const db = window.CampoAltoDB;
     await db.transaction('rw', db.presentaciones, db.stock_ubicacion, db.stock_lotes, db.clientes, db.meta_sync, async () => {
       await db.presentaciones.clear();
-      await db.presentaciones.bulkPut(presentacionesRes.data || []);
+      // Las eliminadas (migración 40) ya no se venden.
+      await db.presentaciones.bulkPut((presentacionesRes.data || []).filter((p) => p.usable_en_venta !== false));
 
       await db.stock_ubicacion.clear();
       await db.stock_ubicacion.bulkPut(stockRes.data || []);
@@ -49,8 +50,16 @@ async function sincronizarCatalogo(supabase) {
       await db.stock_lotes.clear();
       await db.stock_lotes.bulkAdd(lotesRes.data || []);
 
+      // Conservar los clientes escritos sin internet que aún no suben.
+      const enServidor = new Set((clientesRes.data || []).map((c) => c.id));
+      const sinSubir = await db.clientes.filter((c) => c.pendiente_sync && !enServidor.has(c.id)).toArray();
+      // Y los NIT agregados sin internet, mientras el servidor no tenga uno.
+      const nitSinSubir = new Map((await db.clientes.filter((c) => c.nit_pendiente).toArray()).map((c) => [c.id, c.nit]));
+      const delServidor = (clientesRes.data || []).map((c) =>
+        nitSinSubir.has(c.id) && /^\s*(c\/?f)?\s*$/i.test(c.nit || '')
+          ? { ...c, nit: nitSinSubir.get(c.id), nit_pendiente: true } : c);
       await db.clientes.clear();
-      await db.clientes.bulkPut(clientesRes.data || []);
+      await db.clientes.bulkPut([...delServidor, ...sinSubir]);
 
       await db.meta_sync.put({ clave: 'catalogo', sincronizado_en: new Date().toISOString() });
     });

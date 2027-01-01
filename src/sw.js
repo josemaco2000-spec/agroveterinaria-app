@@ -2,7 +2,7 @@
 // CACHE_VERSION se genera automáticamente con `npm run build` (ver
 // scripts/build-sw.js) a partir de un hash del contenido real de
 // SHELL_ASSETS. No lo edites a mano: se sobreescribe en cada build.
-const CACHE_VERSION = '191004a54b';
+const CACHE_VERSION = '88e6c9c3ab';
 const SHELL_CACHE = `campo-alto-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `campo-alto-runtime-${CACHE_VERSION}`;
 
@@ -45,6 +45,8 @@ const SHELL_ASSETS = [
   './sync-catalogo.js',
   './venta-offline.js',
   './producto-comun.js',
+  './edicion.js',
+  './cliente-pos.js',
   './assets/logo-campo-alto.png',
   './styles/tailwind.css',
   './manifest.json',

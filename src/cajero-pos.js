@@ -382,6 +382,11 @@ function cambiarPresentacionItem(index, nuevaPresId) {
         item.nombrePresentacion = presItem.nombre_presentacion
         item.factorConversion = Number(presItem.factor_conversion) || 1
         item.precioVenta = Number(presItem.precio_venta) || 0
+        // El precio rebajado se autorizó para la presentación anterior.
+        if (item.descuentoPorcentaje > 0) {
+            item.descuentoPorcentaje = 0
+            mostrarToast('Se quitó el descuento: cambió la presentación')
+        }
     }
 
     renderCarrito()
@@ -449,8 +454,8 @@ function renderCarrito() {
 
     carrito.forEach((item, index) => {
         const desc = Number(item.descuentoPorcentaje) || 0
-        const precioEfectivo = item.precioVenta * (1 - desc / 100)
-        const subtotal = item.cantidad * precioEfectivo
+        const precioEfectivo = window.VentaOffline.precioEfectivo(item)
+        const subtotal = window.VentaOffline.subtotalLinea(item)
         granTotal += subtotal
 
         const subtotalFormateado = subtotal.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -512,7 +517,7 @@ function renderCarrito() {
                         <div class="font-extrabold text-slate-900 text-sm truncate">${item.nombreProducto}</div>
                         <div class="flex items-center gap-1.5 flex-wrap mt-0.5">
                             ${selectPresentacionesHtml}
-                            ${desc > 0 ? `<span class="bg-amber-100 text-amber-900 text-[10px] font-black px-1.5 py-0.5 rounded border border-amber-300">-${desc}% desc</span>` : ''}
+                            ${desc > 0 ? `<span class="bg-amber-100 text-amber-900 text-[10px] font-black px-1.5 py-0.5 rounded border border-amber-300">Q${precioEfectivo.toFixed(2)} c/u (-${window.VentaOffline.formatearPorcentaje(desc)}%)</span>` : ''}
                         </div>
                     </div>
                     <!-- Botón Vender Todo el Disponible -->
@@ -536,7 +541,7 @@ function renderCarrito() {
                             <div class="font-black text-slate-900 text-sm">Q${subtotalFormateado}</div>
                         </div>
                         <div class="flex items-center gap-1.5">
-                            <button type="button" class="btn-descuento-item text-xs text-amber-800 hover:text-amber-900 font-extrabold transition px-2 py-0.5 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg" data-index="${index}" title="Aplicar Descuento %">
+                            <button type="button" class="btn-descuento-item text-xs text-amber-800 hover:text-amber-900 font-extrabold transition px-2 py-0.5 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg" data-index="${index}" title="Cambiar precio (descuento en Q)">
                                 🏷️
                             </button>
                             <button type="button" class="btn-eliminar text-xs text-rose-700 hover:text-rose-900 font-extrabold transition px-2 py-0.5 bg-rose-100 hover:bg-rose-200 border border-rose-300 rounded-lg" data-index="${index}" title="Eliminar ítem">
@@ -655,27 +660,18 @@ let listaFincasCliente = []
 
 // 5. Cargar Clientes y Fincas para Autocomplete Datalist
 async function cargarClientesPOS() {
-    const datalistClientes = document.getElementById('datalist-clientes')
-
     await garantizarCatalogoSincronizado()
     listaClientesPOS = await window.SyncCatalogo.obtenerClientesLocal()
 
-    if (datalistClientes) {
-        datalistClientes.innerHTML = listaClientesPOS.map(cli =>
-            `<option value="${cli.nombre}">${cli.nit ? `NIT: ${cli.nit}` : 'CF'}</option>`
-        ).join('')
-    }
+    selectorCliente.ponerClientes(listaClientesPOS)
 }
 
-// Evento al escribir en input-cliente
-document.getElementById('input-cliente')?.addEventListener('input', async (e) => {
-    const val = e.target.value.trim().toLowerCase()
+// Al elegir, reconocer o quitar el cliente
+async function alCambiarCliente(clienteEncontrado) {
     const badgeCredito = document.getElementById('badge-credito-cliente')
     const datalistFincas = document.getElementById('datalist-fincas')
 
     fincaSeleccionadaId = null
-
-    const clienteEncontrado = listaClientesPOS.find(c => (c.nombre || '').toLowerCase() === val)
 
     if (clienteEncontrado) {
         clienteSeleccionadoId = clienteEncontrado.id
@@ -695,9 +691,10 @@ document.getElementById('input-cliente')?.addEventListener('input', async (e) =>
             const { data: fincas } = await supabase
                 .from('fincas')
                 .select('*')
-                .eq('cliente_id', clienteSeleccionadoId)
+                .eq('cliente_id', clienteEncontrado.id)
                 .order('nombre_finca', { ascending: true })
 
+            if (clienteSeleccionadoId !== clienteEncontrado.id) return // ya se eligió otro cliente
             listaFincasCliente = fincas || []
             if (datalistFincas) {
                 datalistFincas.innerHTML = listaFincasCliente.map(f => 
@@ -713,6 +710,14 @@ document.getElementById('input-cliente')?.addEventListener('input', async (e) =>
         listaFincasCliente = []
         if (datalistFincas) datalistFincas.innerHTML = ''
     }
+}
+
+const selectorCliente = window.ClientePOS.crearSelectorCliente({
+    inputNit: document.getElementById('input-nit'),
+    inputNombre: document.getElementById('input-cliente'),
+    estadoEl: document.getElementById('cliente-estado'),
+    supabase,
+    alCambiar: alCambiarCliente
 })
 
 // Evento al escribir en input-finca
@@ -727,16 +732,17 @@ document.getElementById('input-finca')?.addEventListener('input', (e) => {
 })
 
 // Selector de Método de Pago
-document.querySelectorAll('.btn-pago-opt').forEach(btn => {
-    btn.addEventListener('click', () => {
-        document.querySelectorAll('.btn-pago-opt').forEach(b => {
-            b.classList.remove('bg-emerald-600', 'text-white', 'shadow-md')
-            b.classList.add('text-slate-700', 'hover:bg-slate-200')
-        })
-        btn.classList.remove('text-slate-700', 'hover:bg-slate-200')
-        btn.classList.add('bg-emerald-600', 'text-white', 'shadow-md')
-        tipoPagoSeleccionado = btn.getAttribute('data-tipo') || 'EFECTIVO'
+function seleccionarTipoPago(tipo) {
+    tipoPagoSeleccionado = tipo
+    document.querySelectorAll('.btn-pago-opt').forEach(btn => {
+        const activo = btn.getAttribute('data-tipo') === tipo
+        ;['bg-emerald-600', 'text-white', 'shadow-md'].forEach(c => btn.classList.toggle(c, activo))
+        ;['text-slate-700', 'hover:bg-slate-200'].forEach(c => btn.classList.toggle(c, !activo))
     })
+}
+
+document.querySelectorAll('.btn-pago-opt').forEach(btn => {
+    btn.addEventListener('click', () => seleccionarTipoPago(btn.getAttribute('data-tipo') || 'EFECTIVO'))
 })
 
 // 6. Flujo de Cobro y Registro de Venta
@@ -749,39 +755,20 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
     btnCompletar.disabled = true
 
     try {
-        const totalVenta = carrito.reduce((sum, item) => {
-            const desc = Number(item.descuentoPorcentaje) || 0
-            const precioEfectivo = item.precioVenta * (1 - desc / 100)
-            return sum + (item.cantidad * precioEfectivo)
-        }, 0)
+        const totalVenta = window.VentaOffline.totalCarrito(carrito)
 
-        // Determinar o auto-crear Cliente y Finca silenciosamente
-        const inputClienteVal = document.getElementById('input-cliente')?.value.trim() || ''
-        const inputFincaVal = document.getElementById('input-finca')?.value.trim() || ''
-
-        let activeClienteId = clienteSeleccionadoId
-
-        if (!activeClienteId && inputClienteVal !== '') {
-            const existCli = listaClientesPOS.find(c => (c.nombre || '').toLowerCase() === inputClienteVal.toLowerCase())
-            if (existCli) {
-                activeClienteId = existCli.id
-            } else if (navigator.onLine) {
-                try {
-                    const { data: newCli, error: errNewCli } = await supabase
-                        .from('clientes')
-                        .insert([{ nombre: inputClienteVal, nit: 'CF' }])
-                        .select()
-                        .single()
-
-                    if (!errNewCli && newCli) {
-                        activeClienteId = newCli.id
-                        listaClientesPOS.push(newCli)
-                    }
-                } catch (e) {
-                    console.error("Auto-creación cliente silenciosa error:", e)
-                }
-            }
+        // Cliente escrito en los campos NIT/Nombre (se registra si es nuevo).
+        let cliente
+        try {
+            cliente = await selectorCliente.resolver({ credito: tipoPagoSeleccionado === 'CREDITO' })
+        } catch (err) {
+            alert('⚠️ ' + err.message)
+            return
         }
+        const activeClienteId = cliente?.id || null
+
+        // Finca: se auto-crea silenciosamente si no existe
+        const inputFincaVal = document.getElementById('input-finca')?.value.trim() || ''
 
         let activeFincaId = fincaSeleccionadaId
 
@@ -812,6 +799,7 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
         const venta = await window.VentaOffline.construirVenta({
             carrito,
             clienteId: activeClienteId,
+            cliente,
             fincaId: activeFincaId,
             tipoPago: tipoPagoSeleccionado
         })
@@ -866,6 +854,10 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
 
             renderizarTicket(localId, [...carrito], totalVenta)
             vaciarCarrito()
+            // La siguiente venta no debe heredar el NIT ni el tipo de pago de esta.
+            selectorCliente.limpiar()
+            seleccionarTipoPago('EFECTIVO')
+            document.getElementById('input-finca').value = ''
 
             const modalExito = document.getElementById('modal-exito')
             const detalleExito = document.getElementById('mensaje-exito-detalle')
@@ -902,6 +894,10 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
         // Ticket y Éxito
         renderizarTicket(nuevaVentaId, [...carrito], totalVenta)
         vaciarCarrito()
+        // La siguiente venta no debe heredar el NIT ni el tipo de pago de esta.
+        selectorCliente.limpiar()
+        seleccionarTipoPago('EFECTIVO')
+        document.getElementById('input-finca').value = ''
 
         const modalExito = document.getElementById('modal-exito')
         const detalleExito = document.getElementById('mensaje-exito-detalle')
@@ -929,16 +925,16 @@ function renderizarTicket(ventaId, cartItems, total) {
     const shortId = (ventaId || '').slice(0, 8).toUpperCase()
     const fechaHora = new Date().toLocaleString('es-GT')
     const cajeroDisplayNombre = cajeroNombreCompleto || document.getElementById('cajero-email')?.textContent || 'Usuario'
-    const valInputCli = document.getElementById('input-cliente')?.value.trim()
-    const nombreClienteStr = valInputCli || 'Consumidor Final (CF)'
+    const clienteObj = listaClientesPOS.find(c => c.id === clienteSeleccionadoId)
+    const nombreClienteStr = clienteObj ? clienteObj.nombre : 'Consumidor Final (CF)'
+    const nitClienteStr = clienteObj?.nit || 'CF'
 
     const totalForm = total.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
     let filasHtml = ''
     cartItems.forEach(item => {
-        const desc = Number(item.descuentoPorcentaje) || 0
-        const precioEfectivo = item.precioVenta * (1 - desc / 100)
-        const subtotal = item.cantidad * precioEfectivo
+        const precioEfectivo = window.VentaOffline.precioEfectivo(item)
+        const subtotal = window.VentaOffline.subtotalLinea(item)
         const subtotalForm = subtotal.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
         
         filasHtml += `
@@ -962,7 +958,7 @@ function renderizarTicket(ventaId, cartItems, total) {
             <div><strong>Ticket No:</strong> #${shortId}</div>
             <div><strong>Fecha:</strong> ${fechaHora}</div>
             <div><strong>Atendido por:</strong> ${cajeroDisplayNombre}</div>
-            <div><strong>Cliente:</strong> ${nombreClienteStr}</div>
+            <div><strong>Cliente:</strong> ${nombreClienteStr} (NIT: ${nitClienteStr})</div>
             <div><strong>Pago:</strong> ${tipoPagoSeleccionado}</div>
         </div>
 
@@ -1075,42 +1071,51 @@ function solicitarDescuentoItem(presentacionId) {
     const item = carrito.find(i => i.presentacionId === presentacionId)
     if (!item) return
 
-    const actualDesc = item.descuentoPorcentaje || 0
-    const pctStr = prompt(`Porcentaje de descuento para "${item.nombreProducto}" (0 - 100%):`, actualDesc ? String(actualDesc) : '10')
+    const { precioEfectivo, leerPrecio, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
+    const precioNormal = Number(item.precioVenta) || 0
+    const texto = prompt(
+        `Precio normal de "${item.nombreProducto}" (${item.nombrePresentacion}): Q${precioNormal.toFixed(2)}\n\n¿A qué precio se le dará al cliente, por unidad? (Q)`,
+        precioEfectivo(item).toFixed(2)
+    )
+    if (texto === null) return
 
-    if (pctStr === null) return
-    const pct = parseFloat(pctStr)
-
-    if (isNaN(pct) || pct < 0 || pct > 100) {
-        alert("⚠️ Ingrese un porcentaje de descuento válido (entre 0% y 100%).")
+    const precioNuevo = leerPrecio(texto)
+    if (precioNuevo === null || precioNuevo > precioNormal) {
+        alert(`⚠️ Ingrese un precio válido en quetzales, entre Q0.00 y Q${precioNormal.toFixed(2)}.`)
         return
     }
 
+    const pct = porcentajeParaPrecio(precioNormal, precioNuevo)
     abrirModalPinSupervisor(
         'discount_item',
         presentacionId,
         pct,
-        `Autorizar descuento de ${pct}% para "${item.nombreProducto}"`
+        `Autorizar "${item.nombreProducto}" a Q${precioNuevo.toFixed(2)} (normal Q${precioNormal.toFixed(2)}, descuento ${formatearPorcentaje(pct)}%)`
     )
 }
 
 function solicitarDescuentoGlobal() {
     if (carrito.length === 0) return
 
-    const pctStr = prompt('Porcentaje de descuento global para todo el carrito (0 - 100%):', '10')
-    if (pctStr === null) return
+    const { totalCarrito, totalNormal, leerPrecio, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
+    const normal = totalNormal(carrito)
+    const texto = prompt(
+        `Total normal del carrito: Q${normal.toFixed(2)}\n\n¿En cuánto se le dejará todo al cliente? (Total final en Q)`,
+        totalCarrito(carrito).toFixed(2)
+    )
+    if (texto === null) return
 
-    const pct = parseFloat(pctStr)
-    if (isNaN(pct) || pct < 0 || pct > 100) {
-        alert("⚠️ Ingrese un porcentaje de descuento válido (entre 0% y 100%).")
+    const totalNuevo = leerPrecio(texto)
+    if (totalNuevo === null || totalNuevo > normal) {
+        alert(`⚠️ Ingrese un total válido en quetzales, entre Q0.00 y Q${normal.toFixed(2)}.`)
         return
     }
 
     abrirModalPinSupervisor(
         'discount_global',
         'cart',
-        pct,
-        `Autorizar descuento global de ${pct}% a todos los ítems`
+        totalNuevo,
+        `Autorizar la venta por un total de Q${totalNuevo.toFixed(2)} (normal Q${normal.toFixed(2)}, descuento ${formatearPorcentaje(porcentajeParaPrecio(normal, totalNuevo))}%)`
     )
 }
 
@@ -1170,9 +1175,9 @@ if (formPinSupervisor) {
                         renderCarrito()
                     }
                 } else if (accion === 'discount_global') {
-                    const descPct = parseFloat(valor) || 0
-                    carrito.forEach(item => {
-                        item.descuentoPorcentaje = descPct
+                    const porcentajes = window.VentaOffline.porcentajesParaTotal(carrito, parseFloat(valor) || 0)
+                    carrito.forEach((item, i) => {
+                        item.descuentoPorcentaje = porcentajes[i]
                     })
                     renderCarrito()
                 }

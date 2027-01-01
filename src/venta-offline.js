@@ -19,6 +19,71 @@ function redondear3(n) {
   return Math.round((Number(n) || 0) * 1000) / 1000
 }
 
+function redondearCentavos(n) {
+  return Math.round(n * 100 + 1e-7) / 100
+}
+
+// Precio por unidad ya con descuento (6 decimales) y subtotal de la línea
+// (centavos): los mismos redondeos que registrar_venta_pos (migración 38),
+// para que ticket y servidor cuadren.
+function precioEfectivo(item) {
+  const precio = Number(item.precioVenta) || 0
+  const descuento = Number(item.descuentoPorcentaje) || 0
+  return Math.round(precio * (1 - descuento / 100) * 1e6) / 1e6
+}
+
+function subtotalLinea(item) {
+  return redondearCentavos((Number(item.cantidad) || 0) * precioEfectivo(item))
+}
+
+function totalCarrito(carrito) {
+  return redondearCentavos(carrito.reduce((s, item) => s + subtotalLinea(item), 0))
+}
+
+// Total a precio normal, sin ningún descuento.
+function totalNormal(carrito) {
+  return totalCarrito(carrito.map((item) => ({ ...item, descuentoPorcentaje: 0 })))
+}
+
+// Porcentaje de cada línea para que el carrito sume exactamente `total`.
+// Se reparte en proporción al precio normal; los centavos que sobran del
+// redondeo van a las líneas con mayor fracción.
+function porcentajesParaTotal(carrito, total) {
+  const normales = carrito.map((item) => Math.round(subtotalLinea({ ...item, descuentoPorcentaje: 0 }) * 100))
+  const suma = normales.reduce((a, b) => a + b, 0)
+  if (suma === 0) return carrito.map(() => 0)
+  const meta = Math.round(total * 100)
+  const exactos = normales.map((n) => (n * meta) / suma)
+  const centavos = exactos.map((x) => Math.floor(x + 1e-9))
+  let faltan = meta - centavos.reduce((a, b) => a + b, 0)
+  const orden = exactos.map((x, i) => i).sort((a, b) => (exactos[b] - centavos[b]) - (exactos[a] - centavos[a]))
+  for (const i of orden) {
+    if (faltan <= 0) break
+    centavos[i]++
+    faltan--
+  }
+  return carrito.map((item, i) => Math.max(0, porcentajeParaPrecio(item.cantidad * item.precioVenta, centavos[i] / 100)))
+}
+
+// Lo que escribe el cajero ("67.75", "Q 67.75", "1,250.00", "67,75") a
+// número con centavos; null si no es un precio.
+function leerPrecio(texto) {
+  let t = String(texto).replace(/[Qq\s]/g, '')
+  t = /^\d+,\d{1,2}$/.test(t) ? t.replace(',', '.') : t.replace(/,(?=\d{3}(\D|$))/g, '')
+  return /^(\d+\.?\d*|\.\d+)$/.test(t) ? redondearCentavos(Number(t)) : null
+}
+
+// Porcentaje que lleva del precio normal al precio dado. Se guarda con 10
+// decimales: con 2, un producto de más de Q100 ya no da el precio exacto.
+function porcentajeParaPrecio(precioNormal, precioNuevo) {
+  if (!(precioNormal > 0)) return 0
+  return Number(((1 - precioNuevo / precioNormal) * 100).toFixed(10))
+}
+
+function formatearPorcentaje(pct) {
+  return String(Number((Number(pct) || 0).toFixed(2)))
+}
+
 // Fecha de hoy (YYYY-MM-DD) en la zona horaria del dispositivo: un lote
 // vence al terminar su día, igual que se lee en la etiqueta.
 function fechaLocalISO(fecha = new Date()) {
@@ -82,7 +147,8 @@ async function planificarLotes(lineas, ubicacionId) {
 // carrito: los ítems tal como los manejan pos.js/cajero-pos.js
 // ({ presentacionId, productoId, nombreProducto, nombrePresentacion,
 //    factorConversion, unidadBase, precioVenta, cantidad, descuentoPorcentaje }).
-async function construirVenta({ carrito, clienteId, fincaId, tipoPago, ubicacionId = UBICACION_AREA_VENTA_POS }) {
+// cliente: el que devuelve ClientePOS.resolver() (null = Consumidor Final).
+async function construirVenta({ carrito, clienteId, cliente = null, fincaId, tipoPago, ubicacionId = UBICACION_AREA_VENTA_POS }) {
   const localId = crypto.randomUUID()
   const fechaOperacion = new Date().toISOString()
   const deviceId = await window.CampoAltoDevice.obtenerDeviceId()
@@ -92,7 +158,7 @@ async function construirVenta({ carrito, clienteId, fincaId, tipoPago, ubicacion
     const factor = Number(item.factorConversion) || 1
     const precio = Number(item.precioVenta) || 0
     const descuento = Number(item.descuentoPorcentaje) || 0
-    const precioEfectivo = precio * (1 - descuento / 100)
+    const efectivo = precioEfectivo(item)
     return {
       detalle_local_id: crypto.randomUUID(),
       presentacion_id: item.presentacionId,
@@ -107,9 +173,9 @@ async function construirVenta({ carrito, clienteId, fincaId, tipoPago, ubicacion
       // espera registrar_venta_pos); precio_efectivo = con descuento.
       precio_venta: precio,
       descuento_porcentaje: descuento,
-      precio_efectivo: precioEfectivo,
-      subtotal_bruto: cantidad * precio,
-      subtotal: cantidad * precioEfectivo,
+      precio_efectivo: efectivo,
+      subtotal_bruto: redondearCentavos(cantidad * precio),
+      subtotal: subtotalLinea(item),
     }
   })
 
@@ -133,8 +199,8 @@ async function construirVenta({ carrito, clienteId, fincaId, tipoPago, ubicacion
       cantidad_base: l.cantidad_base,
     })))
 
-  const subtotal = items.reduce((s, l) => s + l.subtotal_bruto, 0)
-  const total = items.reduce((s, l) => s + l.subtotal, 0)
+  const subtotal = redondearCentavos(items.reduce((s, l) => s + l.subtotal_bruto, 0))
+  const total = redondearCentavos(items.reduce((s, l) => s + l.subtotal, 0))
 
   return {
     local_id: localId,
@@ -146,11 +212,15 @@ async function construirVenta({ carrito, clienteId, fincaId, tipoPago, ubicacion
       fecha_operacion: fechaOperacion,
       ubicacion_id: ubicacionId,
       cliente_id: clienteId || null,
+      // Registrado sin internet: hay que crearlo en el servidor antes que la venta.
+      cliente_nuevo: cliente?.pendiente_sync ? { id: cliente.id, nombre: cliente.nombre, nit: cliente.nit } : null,
+      // NIT agregado sin internet a un cliente que ya existía sin él.
+      cliente_nit: cliente?.nit_pendiente ? { id: cliente.id, nit: cliente.nit } : null,
       finca_id: fincaId || null,
       tipo_pago: tipoPago,
       moneda: MONEDA,
       subtotal,
-      descuento_total: subtotal - total,
+      descuento_total: redondearCentavos(subtotal - total),
       total,
       items,
       advertencias,
@@ -185,8 +255,10 @@ async function encolarVenta(venta) {
 // stock se validan en el momento). Manda el local_id para que un
 // reintento no duplique la venta. Si el servidor todavía no tiene la
 // migración 35 (o 28), cae a la firma anterior.
-function registrarVentaEnLinea(venta, usuarioId) {
+async function registrarVentaEnLinea(venta, usuarioId) {
   const p = venta.payload
+  const { error } = await window.SyncQueue.registrarClienteNuevo(p)
+  if (error) return { data: null, error }
   const legado = {
     p_items: p.items,
     p_cliente_id: p.cliente_id,
@@ -208,6 +280,14 @@ window.VentaOffline = {
   UBICACION_AREA_VENTA: UBICACION_AREA_VENTA_POS,
   fechaLocalISO,
   estaVencido,
+  precioEfectivo,
+  subtotalLinea,
+  totalCarrito,
+  totalNormal,
+  porcentajesParaTotal,
+  leerPrecio,
+  porcentajeParaPrecio,
+  formatearPorcentaje,
   planificarLotes,
   construirVenta,
   confirmarAdvertencias,

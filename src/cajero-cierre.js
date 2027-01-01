@@ -23,16 +23,15 @@ async function validarSesion() {
 }
 
 // 2. Cálculo en Tiempo Real del Arqueo Ciego
-function calcularMontoReal() {
-    const c200 = parseInt(document.getElementById('cant-200')?.value) || 0
-    const c100 = parseInt(document.getElementById('cant-100')?.value) || 0
-    const c50  = parseInt(document.getElementById('cant-50')?.value) || 0
-    const c20  = parseInt(document.getElementById('cant-20')?.value) || 0
-    const c10  = parseInt(document.getElementById('cant-10')?.value) || 0
-    const c5   = parseInt(document.getElementById('cant-5')?.value) || 0
-    const c1   = parseInt(document.getElementById('cant-1')?.value) || 0
+// En centavos: sumar 0.10 + 0.20 con decimales no da 0.30 exacto.
+const DENOMINACIONES = [20000, 10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5]
 
-    const totalReal = (c200 * 200) + (c100 * 100) + (c50 * 50) + (c20 * 20) + (c10 * 10) + (c5 * 5) + (c1 * 1)
+function calcularMontoReal() {
+    const conteo = DENOMINACIONES.map(centavos => {
+        const id = centavos >= 100 ? `cant-${centavos / 100}` : `cant-${centavos}c`
+        return { centavos, cantidad: Math.max(0, parseInt(document.getElementById(id)?.value) || 0) }
+    })
+    const totalReal = conteo.reduce((suma, d) => suma + d.centavos * d.cantidad, 0) / 100
 
     const totalEl = document.getElementById('total-monto-real')
     if (totalEl) {
@@ -40,7 +39,10 @@ function calcularMontoReal() {
         totalEl.textContent = `Q ${totalFmt}`
     }
 
-    return { totalReal, breakdown: `Q200x${c200}, Q100x${c100}, Q50x${c50}, Q20x${c20}, Q10x${c10}, Q5x${c5}, Q1x${c1}` }
+    const breakdown = conteo
+        .map(d => `${d.centavos >= 100 ? 'Q' + d.centavos / 100 : d.centavos + 'ctv'}x${d.cantidad}`)
+        .join(', ')
+    return { totalReal, breakdown }
 }
 
 document.querySelectorAll('.input-billete').forEach(input => {

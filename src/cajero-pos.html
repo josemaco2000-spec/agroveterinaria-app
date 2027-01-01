@@ -140,7 +140,7 @@
                             </div>
                             <div class="flex items-center gap-2">
                                 <button id="btn-aplicar-descuento-cart" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 transition flex items-center gap-1">
-                                    🏷️ % Descuento
+                                    🏷️ Descuento al total
                                 </button>
                                 <button id="btn-vaciar-carrito" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 transition">
                                     Vaciar
@@ -165,17 +165,22 @@
                         <div class="space-y-3 text-xs">
                             <div>
                                 <div class="flex justify-between items-center mb-1">
-                                    <label for="input-cliente" class="font-extrabold text-slate-800 uppercase tracking-wide">Cliente / Comprador:</label>
+                                    <label for="input-nit" class="font-extrabold text-slate-800 uppercase tracking-wide">Cliente (NIT / Nombre):</label>
                                     <span id="badge-credito-cliente" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-md"></span>
                                 </div>
-                                <input type="text" id="input-cliente" list="datalist-clientes" autocomplete="off" class="w-full bg-slate-50 border-2 border-slate-300 text-slate-900 text-sm font-bold rounded-2xl px-4 py-3 outline-none focus:border-emerald-500 transition" placeholder="Escriba o seleccione un cliente...">
-                                <datalist id="datalist-clientes"></datalist>
+                                <div class="relative">
+                                    <div class="grid grid-cols-5 gap-2">
+                                        <input type="text" id="input-nit" aria-label="NIT del cliente" autocomplete="off" maxlength="20" class="col-span-2 font-mono min-w-0 w-full bg-slate-50 border-2 border-slate-300 text-slate-900 placeholder:text-slate-500 text-sm font-bold rounded-2xl px-4 py-3 outline-none focus:border-emerald-500 transition" placeholder="NIT o CF">
+                                        <input type="text" id="input-cliente" aria-label="Nombre del cliente" autocomplete="off" maxlength="120" class="col-span-3 min-w-0 w-full bg-slate-50 border-2 border-slate-300 text-slate-900 placeholder:text-slate-500 text-sm font-bold rounded-2xl px-4 py-3 outline-none focus:border-emerald-500 transition" placeholder="Nombre del cliente">
+                                    </div>
+                                </div>
+                                <p id="cliente-estado" role="status" class="mt-1 text-[11px] font-semibold"></p>
                             </div>
 
                             <!-- Input de Finca -->
                             <div id="container-finca">
                                 <label for="input-finca" class="font-extrabold text-slate-800 uppercase tracking-wide block mb-1">Finca / Destino:</label>
-                                <input type="text" id="input-finca" list="datalist-fincas" autocomplete="off" class="w-full bg-slate-50 border-2 border-slate-300 text-slate-900 text-sm font-bold rounded-2xl px-4 py-3 outline-none focus:border-emerald-500 transition" placeholder="Escriba o seleccione una finca (opcional)...">
+                                <input type="text" id="input-finca" list="datalist-fincas" autocomplete="off" class="w-full bg-slate-50 border-2 border-slate-300 text-slate-900 placeholder:text-slate-500 text-sm font-bold rounded-2xl px-4 py-3 outline-none focus:border-emerald-500 transition" placeholder="Escriba o seleccione una finca (opcional)...">
                                 <datalist id="datalist-fincas"></datalist>
                             </div>
                         </div>
@@ -294,6 +299,7 @@
     <script src="./sync-queue.js"></script>
     <script src="./sync-catalogo.js"></script>
     <script src="./venta-offline.js"></script>
+    <script src="./cliente-pos.js"></script>
     <script type="module" src="cajero-pos.js"></script>
 </body>
 </html>

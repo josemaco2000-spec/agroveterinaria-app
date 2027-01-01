@@ -427,7 +427,7 @@
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <button id="btn-aplicar-descuento-cart" class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20 hover:bg-amber-500/20 transition flex items-center gap-1">
-                                        🏷️ % Descuento
+                                        🏷️ Descuento al total
                                     </button>
                                     <button id="btn-vaciar-carrito" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/20 hover:bg-rose-500/20 transition">
                                         Vaciar Carrito
@@ -452,12 +452,16 @@
                             <div class="space-y-2 text-xs">
                                 <div>
                                     <div class="flex justify-between items-center mb-1">
-                                        <label for="select-cliente" class="font-bold text-slate-300 uppercase">Cliente / Comprador:</label>
+                                        <label for="input-nit" class="font-bold text-slate-300 uppercase">Cliente (NIT / Nombre):</label>
                                         <span id="badge-credito-cliente" class="hidden text-[11px] font-bold px-2 py-0.5 rounded"></span>
                                     </div>
-                                    <select id="select-cliente" class="w-full bg-forest-950/90 border border-slate-700/80 text-slate-200 text-xs font-medium rounded-2xl px-3.5 py-2.5 outline-none cursor-pointer focus:border-emerald-500">
-                                        <option value="">Consumidor Final (CF)</option>
-                                    </select>
+                                    <div class="relative">
+                                        <div class="grid grid-cols-5 gap-2">
+                                            <input type="text" id="input-nit" aria-label="NIT del cliente" autocomplete="off" maxlength="20" class="col-span-2 font-mono min-w-0 w-full bg-forest-950/90 border border-slate-700/80 text-slate-200 text-xs font-medium rounded-2xl px-3.5 py-2.5 outline-none focus:border-emerald-500" placeholder="NIT o CF">
+                                            <input type="text" id="input-cliente" aria-label="Nombre del cliente" autocomplete="off" maxlength="120" class="col-span-3 min-w-0 w-full bg-forest-950/90 border border-slate-700/80 text-slate-200 text-xs font-medium rounded-2xl px-3.5 py-2.5 outline-none focus:border-emerald-500" placeholder="Nombre del cliente">
+                                        </div>
+                                    </div>
+                                    <p id="cliente-estado" role="status" class="mt-1 text-[11px] font-semibold"></p>
                                 </div>
 
                                 <!-- Selector de Finca (Condicional) -->
@@ -592,6 +596,7 @@
     <script src="./sync-queue.js"></script>
     <script src="./sync-catalogo.js"></script>
     <script src="./venta-offline.js"></script>
+    <script src="./cliente-pos.js"></script>
     <script type="module" src="pos.js"></script>
 </body>
 </html>

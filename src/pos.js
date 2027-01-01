@@ -104,25 +104,15 @@ async function validarSesion() {
 
 // Cargar Lista de Clientes para el POS
 async function cargarClientesPOS() {
-    const selectCliente = document.getElementById('select-cliente')
-    if (!selectCliente) return
-
     await garantizarCatalogoSincronizado()
     listaClientesPOS = await window.SyncCatalogo.obtenerClientesLocal()
-
-    selectCliente.innerHTML = '<option value="">Consumidor Final (CF)</option>'
-    listaClientesPOS.forEach(cli => {
-        const opt = document.createElement('option')
-        opt.value = cli.id
-        opt.textContent = `${cli.nombre} (NIT: ${cli.nit || 'CF'})`
-        selectCliente.appendChild(opt)
-    })
+    selectorCliente.ponerClientes(listaClientesPOS)
 }
 
 // Listener para Cambio de Cliente
-document.getElementById('select-cliente')?.addEventListener('change', async (e) => {
-    const clienteId = e.target.value
-    clienteSeleccionadoId = clienteId || null
+async function alCambiarCliente(cli) {
+    const clienteId = cli?.id || null
+    clienteSeleccionadoId = clienteId
     fincaSeleccionadaId = null
 
     const containerFinca = document.getElementById('container-finca')
@@ -131,10 +121,7 @@ document.getElementById('select-cliente')?.addEventListener('change', async (e) 
 
     if (clienteId) {
         containerFinca?.classList.remove('hidden')
-        await cargarFincasDelClientePOS(clienteId)
-
-        const cli = listaClientesPOS.find(c => c.id === clienteId)
-        if (cli && badgeCredito) {
+        if (badgeCredito) {
             const saldoFmt = Number(cli.saldo_actual).toFixed(2)
             const limiteFmt = Number(cli.limite_credito).toFixed(2)
             badgeCredito.textContent = `Saldo: Q${saldoFmt} / Límite: Q${limiteFmt}`
@@ -143,6 +130,8 @@ document.getElementById('select-cliente')?.addEventListener('change', async (e) 
                 : 'text-[11px] font-bold px-2 py-0.5 rounded bg-green-100 text-green-800'
             badgeCredito.classList.remove('hidden')
         }
+
+        await cargarFincasDelClientePOS(clienteId)
     } else {
         containerFinca?.classList.add('hidden')
         badgeCredito?.classList.add('hidden')
@@ -152,6 +141,14 @@ document.getElementById('select-cliente')?.addEventListener('change', async (e) 
             actualizarSeleccionTipoPago('EFECTIVO')
         }
     }
+}
+
+const selectorCliente = window.ClientePOS.crearSelectorCliente({
+    inputNit: document.getElementById('input-nit'),
+    inputNombre: document.getElementById('input-cliente'),
+    estadoEl: document.getElementById('cliente-estado'),
+    supabase,
+    alCambiar: alCambiarCliente
 })
 
 // Listener para Cambio de Finca
@@ -179,6 +176,7 @@ async function cargarFincasDelClientePOS(clienteId) {
             .order('nombre_finca', { ascending: true })
 
         if (error) throw error
+        if (clienteSeleccionadoId !== clienteId) return // ya se eligió otro cliente
 
         selectFinca.innerHTML = '<option value="">Sin finca específica</option>'
         if (fincas && fincas.length > 0) {
@@ -500,6 +498,11 @@ function cambiarPresentacionItem(index, nuevaPresId) {
         item.nombrePresentacion = presItem.nombre_presentacion
         item.factorConversion = Number(presItem.factor_conversion) || 1
         item.precioVenta = Number(presItem.precio_venta) || 0
+        // El precio rebajado se autorizó para la presentación anterior.
+        if (item.descuentoPorcentaje > 0) {
+            item.descuentoPorcentaje = 0
+            mostrarToast('Se quitó el descuento: cambió la presentación')
+        }
     }
 
     renderCarrito()
@@ -567,8 +570,8 @@ function renderCarrito() {
 
     carrito.forEach((item, index) => {
         const descPct = Number(item.descuentoPorcentaje) || 0
-        const precioEfectivo = item.precioVenta * (1 - descPct / 100)
-        const subtotal = item.cantidad * precioEfectivo
+        const precioEfectivo = window.VentaOffline.precioEfectivo(item)
+        const subtotal = window.VentaOffline.subtotalLinea(item)
         granTotal += subtotal
 
         const subtotalFormateado = subtotal.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -631,7 +634,7 @@ function renderCarrito() {
                         <div class="font-bold text-slate-900 dark:text-white text-xs truncate">${item.nombreProducto}</div>
                         <div class="flex items-center gap-1.5 flex-wrap mt-0.5">
                             ${selectPresentacionesHtml}
-                            ${descPct > 0 ? `<span class="bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] font-extrabold px-1.5 py-0.2 rounded border border-amber-300 dark:border-amber-500/30">-${descPct}% desc</span>` : ''}
+                            ${descPct > 0 ? `<span class="bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] font-extrabold px-1.5 py-0.2 rounded border border-amber-300 dark:border-amber-500/30">Q${precioEfectivo.toFixed(2)} c/u (-${window.VentaOffline.formatearPorcentaje(descPct)}%)</span>` : ''}
                         </div>
                     </div>
                     <!-- Botón Vender Todo el Disponible -->
@@ -657,7 +660,7 @@ function renderCarrito() {
                             <div class="font-extrabold text-slate-900 dark:text-white text-xs">Q${subtotalFormateado}</div>
                         </div>
                         <div class="flex items-center gap-1">
-                            <button type="button" class="btn-descuento-item text-[10px] text-amber-700 dark:text-amber-300 hover:text-amber-800 font-extrabold transition px-1.5 py-1 bg-amber-100 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/20 rounded-md" data-index="${index}" title="Aplicar Descuento %">
+                            <button type="button" class="btn-descuento-item text-[10px] text-amber-700 dark:text-amber-300 hover:text-amber-800 font-extrabold transition px-1.5 py-1 bg-amber-100 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/20 rounded-md" data-index="${index}" title="Cambiar precio (descuento en Q)">
                                 🏷️
                             </button>
                             <button type="button" class="btn-eliminar text-[10px] text-rose-600 dark:text-rose-400 hover:text-rose-700 font-extrabold transition px-1.5 py-1 bg-rose-100 dark:bg-rose-500/10 border border-rose-300 dark:border-rose-500/20 rounded-md" data-index="${index}" title="Eliminar ítem">
@@ -807,18 +810,24 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
     btnCompletar.disabled = true
 
     try {
-        const totalVenta = carrito.reduce((sum, item) => {
-            const desc = Number(item.descuentoPorcentaje) || 0
-            const precioEfectivo = item.precioVenta * (1 - desc / 100)
-            return sum + (item.cantidad * precioEfectivo)
-        }, 0)
+        const totalVenta = window.VentaOffline.totalCarrito(carrito)
+
+        // Cliente escrito en los campos NIT/Nombre (se registra si es nuevo).
+        let cliente
+        try {
+            cliente = await selectorCliente.resolver({ credito: tipoPagoSeleccionado === 'CREDITO' })
+        } catch (err) {
+            alert('⚠️ ' + err.message)
+            return
+        }
 
         // La venta se arma UNA vez, igual con o sin red (ver venta-offline.js):
         // un solo local_id para ticket, cola y servidor; precio cobrado; lotes
         // FEFO locales. Si algún lote está vencido se advierte (no se bloquea).
         const venta = await window.VentaOffline.construirVenta({
             carrito,
-            clienteId: clienteSeleccionadoId,
+            clienteId: cliente?.id,
+            cliente,
             fincaId: fincaSeleccionadaId,
             tipoPago: tipoPagoSeleccionado
         })
@@ -878,6 +887,8 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
             renderizarTicket(localId, itemsParaTicket, totalVenta)
 
             vaciarCarrito()
+            // La siguiente venta no debe heredar el NIT de este cliente.
+            selectorCliente.limpiar()
 
             const modalExito = document.getElementById('modal-exito')
             const detalleExito = document.getElementById('mensaje-exito-detalle')
@@ -918,6 +929,8 @@ document.getElementById('btn-completar-venta')?.addEventListener('click', async 
         renderizarTicket(nuevaVentaId, itemsParaTicket, totalVenta)
 
         vaciarCarrito()
+        // La siguiente venta no debe heredar el NIT de este cliente.
+        selectorCliente.limpiar()
         await cargarCatalogo()
 
         const modalExito = document.getElementById('modal-exito')
@@ -964,9 +977,8 @@ function renderizarTicket(ventaId, cartItems, totalAmount) {
 
     let filasItemsHtml = ''
     cartItems.forEach(item => {
-        const desc = Number(item.descuentoPorcentaje) || 0
-        const precioEfectivo = item.precioVenta * (1 - desc / 100)
-        const subtotal = item.cantidad * precioEfectivo
+        const precioEfectivo = window.VentaOffline.precioEfectivo(item)
+        const subtotal = window.VentaOffline.subtotalLinea(item)
         const subtotalForm = subtotal.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
         filasItemsHtml += `
@@ -1127,22 +1139,26 @@ function solicitarDescuentoItem(presentacionId) {
     const item = carrito.find(i => i.presentacionId === presentacionId)
     if (!item) return
 
-    const actualDesc = item.descuentoPorcentaje || 0
-    const pctStr = prompt(`Porcentaje de descuento para "${item.nombreProducto}" (0 - 100%):`, actualDesc ? String(actualDesc) : '10')
+    const { precioEfectivo, leerPrecio, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
+    const precioNormal = Number(item.precioVenta) || 0
+    const texto = prompt(
+        `Precio normal de "${item.nombreProducto}" (${item.nombrePresentacion}): Q${precioNormal.toFixed(2)}\n\n¿A qué precio se le dará al cliente, por unidad? (Q)`,
+        precioEfectivo(item).toFixed(2)
+    )
+    if (texto === null) return
 
-    if (pctStr === null) return
-    const pct = parseFloat(pctStr)
-
-    if (isNaN(pct) || pct < 0 || pct > 100) {
-        alert("⚠️ Ingrese un porcentaje de descuento válido (entre 0% y 100%).")
+    const precioNuevo = leerPrecio(texto)
+    if (precioNuevo === null || precioNuevo > precioNormal) {
+        alert(`⚠️ Ingrese un precio válido en quetzales, entre Q0.00 y Q${precioNormal.toFixed(2)}.`)
         return
     }
 
+    const pct = porcentajeParaPrecio(precioNormal, precioNuevo)
     abrirModalPinSupervisor(
         'discount_item',
         presentacionId,
         pct,
-        `Autorizar descuento de ${pct}% para "${item.nombreProducto}"`
+        `Autorizar "${item.nombreProducto}" a Q${precioNuevo.toFixed(2)} (normal Q${precioNormal.toFixed(2)}, descuento ${formatearPorcentaje(pct)}%)`
     )
 }
 
@@ -1150,20 +1166,25 @@ function solicitarDescuentoItem(presentacionId) {
 function solicitarDescuentoGlobal() {
     if (carrito.length === 0) return
 
-    const pctStr = prompt('Porcentaje de descuento global para todo el carrito (0 - 100%):', '10')
-    if (pctStr === null) return
+    const { totalCarrito, totalNormal, leerPrecio, porcentajeParaPrecio, formatearPorcentaje } = window.VentaOffline
+    const normal = totalNormal(carrito)
+    const texto = prompt(
+        `Total normal del carrito: Q${normal.toFixed(2)}\n\n¿En cuánto se le dejará todo al cliente? (Total final en Q)`,
+        totalCarrito(carrito).toFixed(2)
+    )
+    if (texto === null) return
 
-    const pct = parseFloat(pctStr)
-    if (isNaN(pct) || pct < 0 || pct > 100) {
-        alert("⚠️ Ingrese un porcentaje de descuento válido (entre 0% y 100%).")
+    const totalNuevo = leerPrecio(texto)
+    if (totalNuevo === null || totalNuevo > normal) {
+        alert(`⚠️ Ingrese un total válido en quetzales, entre Q0.00 y Q${normal.toFixed(2)}.`)
         return
     }
 
     abrirModalPinSupervisor(
         'discount_global',
         'cart',
-        pct,
-        `Autorizar descuento global de ${pct}% a todos los ítems`
+        totalNuevo,
+        `Autorizar la venta por un total de Q${totalNuevo.toFixed(2)} (normal Q${normal.toFixed(2)}, descuento ${formatearPorcentaje(porcentajeParaPrecio(normal, totalNuevo))}%)`
     )
 }
 
@@ -1226,9 +1247,9 @@ if (formPinSupervisor) {
                         renderCarrito()
                     }
                 } else if (accion === 'discount_global') {
-                    const descPct = parseFloat(valor) || 0
-                    carrito.forEach(item => {
-                        item.descuentoPorcentaje = descPct
+                    const porcentajes = window.VentaOffline.porcentajesParaTotal(carrito, parseFloat(valor) || 0)
+                    carrito.forEach((item, i) => {
+                        item.descuentoPorcentaje = porcentajes[i]
                     })
                     renderCarrito()
                 }
