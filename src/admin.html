@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Resumen | Agrovet Campo Alto</title>
     <meta name="theme-color" content="#0f2d1d">
     <link rel="manifest" href="./manifest.json">
@@ -11,7 +11,7 @@
     <link rel="shortcut icon" href="./assets/icons/favicon.ico">
     <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Campo Alto">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="application-name" content="Campo Alto">
@@ -23,20 +23,20 @@
     <script>UI.navegacion('admin')</script>
     <div class="content">
         <header class="page-head no-print">
-            <button type="button" data-abrir-menu class="btn btn-ghost btn-icon btn-menu" aria-label="Abrir menú" aria-controls="main-sidebar" aria-expanded="false"><i data-icono="menu"></i></button>
+            <button type="button" data-abrir-menu class="btn btn-ghost btn-icon lg:hidden" aria-label="Abrir menú"><i data-icono="menu"></i></button>
             <h1 class="page-title">Resumen</h1>
-            <div class="toolbar ml-auto max-md:w-full">
+            <div class="toolbar ml-auto">
                 <select id="select-rango" class="hidden" aria-hidden="true">
                     <option value="hoy" selected>Hoy</option>
                     <option value="semana">Semana</option>
                     <option value="mes">Mes</option>
                     <option value="todo">Todo</option>
                 </select>
-                <div class="seg max-md:w-full" role="group" aria-label="Período">
-                    <button type="button" data-range="hoy" class="segment-tab seg-item max-md:flex-1 is-active" aria-pressed="true">Hoy</button>
-                    <button type="button" data-range="semana" class="segment-tab seg-item max-md:flex-1" aria-pressed="false" title="Últimos 7 días">7 días</button>
-                    <button type="button" data-range="mes" class="segment-tab seg-item max-md:flex-1" aria-pressed="false">Este mes</button>
-                    <button type="button" data-range="todo" class="segment-tab seg-item max-md:flex-1" aria-pressed="false">Todo</button>
+                <div class="seg" role="group" aria-label="Período">
+                    <button type="button" data-range="hoy" class="segment-tab seg-item is-active" aria-pressed="true">Hoy</button>
+                    <button type="button" data-range="semana" class="segment-tab seg-item" aria-pressed="false" title="Últimos 7 días">7 días</button>
+                    <button type="button" data-range="mes" class="segment-tab seg-item" aria-pressed="false">Este mes</button>
+                    <button type="button" data-range="todo" class="segment-tab seg-item" aria-pressed="false">Todo</button>
                 </div>
                 <div class="user-chip"><span id="user-avatar-initials" class="flex h-7 w-7 items-center justify-center rounded bg-brand-soft text-xs font-semibold text-brand-ink" aria-hidden="true"></span><span id="usuario-info">Cargando...</span></div>
             </div>
@@ -50,7 +50,7 @@
                 </div>
                 <p class="max-w-3xl px-4 py-3 text-ink-2">Se cobraron sin conexión y el servidor las rechazó, por ejemplo por existencia insuficiente o límite de crédito. Revisa cada una: contacta al cliente, ajusta el inventario o descártala.</p>
                 <div class="tbl-wrap border-t border-line">
-                    <table class="tbl tbl-stack-lg">
+                    <table class="tbl">
                         <thead><tr><th>Fecha</th><th class="num">Total</th><th>Motivo del rechazo</th><th class="num">Artículos</th><th><span class="sr-only">Acción</span></th></tr></thead>
                         <tbody id="tabla-ventas-offline"></tbody>
                     </table>
@@ -64,7 +64,7 @@
                 </div>
                 <p class="max-w-3xl px-4 py-3 text-ink-2">Se registraron en el Kardex sin conexión y el servidor los rechazó, por ejemplo porque la existencia ya no alcanza. Revisa cada uno.</p>
                 <div class="tbl-wrap border-t border-line">
-                    <table class="tbl tbl-stack-lg">
+                    <table class="tbl">
                         <thead><tr><th>Fecha</th><th>Tipo</th><th class="num">Cantidad</th><th>Motivo del rechazo</th><th><span class="sr-only">Acción</span></th></tr></thead>
                         <tbody id="tabla-ajustes-offline"></tbody>
                     </table>
@@ -90,7 +90,7 @@
                 </div>
             </dl>
 
-            <div class="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+            <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
                 <section class="panel flex flex-col" aria-labelledby="titulo-grafica">
                     <div class="panel-head">
                         <h2 class="panel-title" id="titulo-grafica">Ventas por día</h2>
@@ -134,8 +134,8 @@
                         <div><dt>Crédito fiscal (IVA 12%)</dt><dd id="rep-compras-credito">Q0.00</dd></div>
                         <div class="ledger-total"><dt>Total comprado <span class="font-normal text-ink-3" id="rep-compras-count"></span></dt><dd id="rep-compras-total">Q0.00</dd></div>
                     </dl>
-                    <div tabindex="0" role="region" aria-label="Compras del período" class="tbl-wrap border-t border-line md:max-h-80 md:overflow-y-auto">
-                        <table class="tbl tbl-stack">
+                    <div class="tbl-wrap max-h-80 overflow-y-auto border-t border-line">
+                        <table class="tbl">
                             <thead><tr><th>Fecha</th><th>Proveedor</th><th>Comprobante</th><th class="num">Total</th><th class="num">Crédito fiscal</th></tr></thead>
                             <tbody id="tabla-reporte-compras"></tbody>
                         </table>
@@ -163,7 +163,7 @@
                     <span id="ventas-count-tag" class="panel-note">Cargando...</span>
                 </div>
                 <div class="tbl-wrap">
-                    <table class="tbl tbl-stack">
+                    <table class="tbl">
                         <thead><tr><th>Venta</th><th>Fecha</th><th class="num">Artículos</th><th class="num">Total</th><th class="num">Ganancia</th><th>Factura</th></tr></thead>
                         <tbody id="tabla-ventas-recientes"></tbody>
                     </table>

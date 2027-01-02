@@ -188,7 +188,8 @@ async function asegurarPresentacionesDefecto() {
 
         const aReparar = productosSinPres.filter(p => !p.presentaciones || p.presentaciones.length === 0)
         for (const p of aReparar) {
-            const costo = costoDe(p)
+            const costoArr = p.productos_costos || []
+            const costo = costoArr.length > 0 ? (Number(costoArr[0].precio_costo) || 0) : 0
             const precioVentaSugerido = costo > 0 ? (costo * 1.25) : 10
             const nombrePres = p.unidad_base ? (p.unidad_base.charAt(0).toUpperCase() + p.unidad_base.slice(1)) : 'Unidad'
 
@@ -259,28 +260,25 @@ async function cargarInventario() {
     if (filasInventario.length === 0) tbody.innerHTML = UI.filasCarga(9, 8)
     countBadge.textContent = 'Cargando...'
 
-    const { leerTodo } = window.Conexion
     try {
         await asegurarPresentacionesDefecto()
 
         const [{ data: stockUbicaciones }, { data: todos, error }, { data: lotes }, proveedoresDe, avisos] = await Promise.all([
-            leerTodo(() => supabase.from('v_stock_productos_ubicacion').select('*').order('producto_id').order('ubicacion_id')),
-            leerTodo(() => supabase
+            supabase.from('v_stock_productos_ubicacion').select('*'),
+            supabase
                 .from('productos')
                 .select(`
                     *,
                     productos_costos (precio_costo),
                     presentaciones (nombre_presentacion, factor_conversion, precio_venta, usable_en_venta)
                 `)
-                .order('created_at', { ascending: false })
-                .order('id')),
+                .order('created_at', { ascending: false }),
             // Si esta consulta falla, la tabla solo queda sin vencimientos.
-            leerTodo(() => supabase
+            supabase
                 .from('lotes')
-                .select('id, producto_id, fecha_vencimiento, stock_actual')
+                .select('producto_id, fecha_vencimiento, stock_actual')
                 .gt('stock_actual', 0)
-                .order('fecha_vencimiento', { ascending: true })
-                .order('id')),
+                .order('fecha_vencimiento', { ascending: true }),
             // Si falla, el filtro por proveedor queda deshabilitado y lo demás sigue.
             window.ProductoComun.proveedoresPorProducto(supabase).catch(err => {
                 console.warn('Sin filtro por proveedor:', err)
@@ -440,7 +438,7 @@ function filaProducto(f) {
             ? '<div class="text-sm font-medium text-danger">Vencido</div>'
             : f.dias <= DIAS_POR_VENCER ? `<div class="text-sm font-medium text-warn">${f.dias === 0 ? 'Vence hoy' : `En ${f.dias} día${f.dias === 1 ? '' : 's'}`}</div>` : ''}`
     const aviso = f.avisoEditable
-        ? `<div><button type="button" class="btn-aviso-stock whitespace-nowrap py-0.5 text-sm text-ink-2 underline underline-offset-2 hover:text-ink" data-id="${prod.id}" title="Cambiar el aviso de existencia baja" aria-label="Avisa en ${UI.cantidad(f.avisarEn)}${prod.unidad_base === 'libra' ? ' lb' : ''}. Cambiar el aviso de ${nombre}">Avisa en ${UI.cantidad(f.avisarEn)}${prod.unidad_base === 'libra' ? ' lb' : ''}</button></div>`
+        ? `<div><button type="button" class="btn-aviso-stock whitespace-nowrap py-0.5 text-sm text-ink-2 underline underline-offset-2 hover:text-ink" data-id="${prod.id}" title="Cambiar el aviso de existencia baja" aria-label="Avisar cuando queden ${UI.cantidad(f.avisarEn)} ${UI.esc(prod.unidad_base)}. Cambiar: ${nombre}">Avisa en ${UI.cantidad(f.avisarEn)}${prod.unidad_base === 'libra' ? ' lb' : ''}</button></div>`
         : ''
     const accion = (clase, icono, texto, extra = 'btn-ghost') =>
         `<button type="button" class="${clase} btn ${extra} btn-icon btn-sm" data-id="${prod.id}" title="${texto}" aria-label="${texto}: ${nombre}">${UI.icono(icono)}</button>`
@@ -749,11 +747,12 @@ async function cargarLotesDeProducto(productoId) {
             return
         }
 
+        const hoy = new Date()
         let lotesHtml = ''
 
         lotes.forEach(lote => {
-            // Se vende hasta el último día: el que vence hoy todavía no está vencido.
-            const esVencido = Boolean(lote.fecha_vencimiento) && diasPara(lote.fecha_vencimiento) < 0
+            const fechaVenc = new Date(lote.fecha_vencimiento)
+            const esVencido = fechaVenc < hoy
             const badgeEstado = esVencido
                 ? '<span class="badge badge-danger">Vencido</span>'
                 : Number(lote.stock_actual) > 0
@@ -1078,11 +1077,10 @@ async function cargarProductosTraslado() {
     if (!selectProductoTraslado) return
     selectProductoTraslado.innerHTML = '<option value="">Cargando productos...</option>'
 
-    const { data, error } = await window.Conexion.leerTodo(() => supabase
+    const { data, error } = await supabase
         .from('productos')
         .select('*')
         .order('nombre', { ascending: true })
-        .order('id'))
 
     if (error) {
         console.error("Error al cargar productos para traslado:", error)
@@ -1208,7 +1206,7 @@ async function cargarLotesOrigen(productoId) {
 
     lotesOrigenCache.forEach(l => {
         const vence = l.fecha_vencimiento
-            ? formatearFecha(l.fecha_vencimiento)
+            ? new Date(l.fecha_vencimiento).toLocaleDateString('es-GT')
             : 'Sin vencimiento'
         const stockFmt = Number(l.stock_actual).toFixed(2)
 
@@ -1291,15 +1289,11 @@ formTraslado?.addEventListener('submit', async (e) => {
         cargarInventario()
     } catch (err) {
         console.error("Error al ejecutar traslado:", err)
-        alert(window.Conexion.esFalloDeRed(err) ? window.Conexion.avisoSinRespuesta('el traslado') : "Error al ejecutar traslado: " + (err.message || err))
+        alert("Error al ejecutar traslado: " + (err.message || err))
     } finally {
         btnTrasladar.disabled = false
     }
 })
-
-// Los más recientes: sus destinos se buscan por id y con más no cabrían en la
-// dirección de la consulta. Los anteriores están en el Kardex.
-const MAX_TRASLADOS = 150
 
 async function cargarHistorialTraslados() {
     if (!tablaHistorialTraslados) return
@@ -1315,7 +1309,6 @@ async function cargarHistorialTraslados() {
         `)
         .eq('tipo_movimiento', 'TRASLADO_SALIDA')
         .order('created_at', { ascending: false })
-        .limit(MAX_TRASLADOS)
 
     if (error) {
         console.error("Error al cargar historial de traslados:", error)

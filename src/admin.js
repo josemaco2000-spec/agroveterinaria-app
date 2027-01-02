@@ -47,7 +47,7 @@ async function validarAccesoAdmin() {
 // 2. Cargar Ventas
 async function cargarVentasYGanancias() {
     try {
-        const { data: ventasData, error } = await window.Conexion.leerTodo(() => supabase
+        const { data: ventasData, error } = await supabase
             .from('ventas')
             .select(`
                 *,
@@ -73,7 +73,6 @@ async function cargarVentasYGanancias() {
                 )
             `)
             .order('fecha_venta', { ascending: false })
-            .order('id'))
 
         if (error) throw error
 
@@ -89,7 +88,7 @@ async function cargarVentasYGanancias() {
 // 3. Cargar Compras
 async function cargarCompras() {
     try {
-        const { data: comprasData, error } = await window.Conexion.leerTodo(() => supabase
+        const { data: comprasData, error } = await supabase
             .from('compras')
             .select(`
                 *,
@@ -99,16 +98,13 @@ async function cargarCompras() {
                 )
             `)
             .order('created_at', { ascending: false })
-            .order('id'))
 
-        if (error) throw error
-
-        todasLasCompras = (comprasData || []).filter(c => !c.anulada_en)
-        procesarYRenderizarDashboard()
+        if (!error && comprasData) {
+            todasLasCompras = comprasData.filter(c => !c.anulada_en)
+            procesarYRenderizarDashboard()
+        }
     } catch (err) {
-        // Sin este aviso, las compras y el IVA se leerían como Q0.00.
-        console.error("Error al cargar compras:", err)
-        UI.aviso('No se pudieron consultar las compras: ese total y el IVA no las incluyen.', 'error')
+        console.warn("Módulo de compras:", err)
     }
 }
 
@@ -349,7 +345,7 @@ function renderGraficaVentas(ventas, rango) {
     const base = 10 ** Math.floor(Math.log10(maximo / 2))
     const paso = [1, 2, 2.5, 5, 10].map(m => m * base).find(p => p * 2 >= maximo)
     const tope = paso * 2
-    const cada = Math.ceil(grupos.length / (caja.clientWidth < 480 ? 6 : 16))
+    const cada = Math.ceil(grupos.length / 16)
 
     caja.innerHTML = `
         <div class="flex h-52 gap-3" aria-hidden="true">
@@ -362,7 +358,7 @@ function renderGraficaVentas(ventas, rango) {
                 <div id="grafica-detalle" class="pointer-events-none absolute z-10 hidden whitespace-nowrap rounded border border-line-strong bg-surface px-2.5 py-1.5 text-sm shadow-pop"></div>
             </div>
         </div>
-        <div class="mt-1.5 flex overflow-x-clip pl-[4.25rem] text-xs text-ink-3" aria-hidden="true">${grupos.map((g, i) => `<span class="flex min-w-0 flex-1 justify-center whitespace-nowrap">${i % cada === 0 ? g.corto : ''}</span>`).join('')}</div>
+        <div class="mt-1.5 flex pl-[4.25rem] text-xs text-ink-3" aria-hidden="true">${grupos.map((g, i) => `<span class="flex-1 overflow-visible whitespace-nowrap text-center">${i % cada === 0 ? g.corto : ''}</span>`).join('')}</div>
         <div class="sr-only"><table><caption>${titulo}</caption><thead><tr><th>Período</th><th>Ventas</th><th>Total</th></tr></thead><tbody>${grupos.filter(g => g.n).map(g => `<tr><td>${g.largo}</td><td>${g.n}</td><td>${UI.dinero(g.total)}</td></tr>`).join('')}</tbody></table></div>`
 
     const detalle = caja.querySelector('#grafica-detalle')
@@ -493,7 +489,7 @@ async function cargarCuentasPorCobrar() {
     const total = document.getElementById('stat-por-cobrar')
     const nota = document.getElementById('stat-por-cobrar-sub')
     try {
-        const { data, error } = await window.Conexion.leerTodo(() => supabase.from('clientes').select('id, saldo_actual').gt('saldo_actual', 0).order('id'))
+        const { data, error } = await supabase.from('clientes').select('id, saldo_actual').gt('saldo_actual', 0)
         if (error) throw error
         const deudores = data || []
         total.textContent = UI.dinero(deudores.reduce((suma, c) => suma + (Number(c.saldo_actual) || 0), 0))
