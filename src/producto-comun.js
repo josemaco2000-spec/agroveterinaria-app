@@ -181,4 +181,41 @@ async function proveedoresPorProducto(supabase) {
   }
 }
 
-window.ProductoComun = { crearSelectorCategoria, subirImagenProducto, proveedoresPorProducto };
+// Aviso de existencia baja: la cantidad (en unidad base, sumando todas las
+// ubicaciones) a la que toca volver a comprar. Se guarda en la tabla que ya
+// existía para mínimos, `stock_minimo_ubicacion`, en la fila de Bodega
+// Central: ahí entran las compras. Sin fila, rige el aviso general.
+const AVISO_GENERAL = 10;
+const UBICACION_BODEGA = '11111111-1111-1111-1111-111111111111';
+
+// Map(producto_id -> cantidad), solo con los productos que tienen aviso propio.
+async function avisosDeStock(supabase) {
+  const { data, error } = await supabase
+    .from('stock_minimo_ubicacion')
+    .select('producto_id, stock_minimo')
+    .eq('ubicacion_id', UBICACION_BODEGA);
+  if (error) throw error;
+  return new Map((data || []).map((m) => [m.producto_id, Number(m.stock_minimo) || 0]));
+}
+
+// cantidad null = volver al aviso general.
+async function guardarAvisoDeStock(supabase, productoId, cantidad) {
+  const tabla = supabase.from('stock_minimo_ubicacion');
+  const { error } = cantidad === null
+    ? await tabla.delete().eq('producto_id', productoId).eq('ubicacion_id', UBICACION_BODEGA)
+    : await tabla.upsert({ producto_id: productoId, ubicacion_id: UBICACION_BODEGA, stock_minimo: cantidad }, { onConflict: 'producto_id,ubicacion_id' });
+  if (error) throw error;
+}
+
+// Para el alta: el producto ya quedó creado, así que un fallo aquí solo avisa.
+async function guardarAvisoDeAlta(supabase, productoId, input) {
+  if (input.value.trim() === '') return;
+  try {
+    await guardarAvisoDeStock(supabase, productoId, Number(input.value));
+  } catch (err) {
+    console.error('Error al guardar el aviso de existencia baja:', err);
+    window.UI.aviso('El producto se guardó, pero no su aviso de existencia baja. Ponlo desde Inventario, en la columna Estado.', 'error');
+  }
+}
+
+window.ProductoComun = { crearSelectorCategoria, subirImagenProducto, proveedoresPorProducto, AVISO_GENERAL, UBICACION_BODEGA, avisosDeStock, guardarAvisoDeStock, guardarAvisoDeAlta };

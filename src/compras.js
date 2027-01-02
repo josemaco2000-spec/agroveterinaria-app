@@ -40,10 +40,11 @@ async function cargarProveedores() {
     tbody.innerHTML = UI.filasCarga(5)
 
     try {
-        const { data: proveedores, error } = await supabase
+        const { data: proveedores, error } = await window.Conexion.leerTodo(() => supabase
             .from('proveedores')
             .select('*')
             .order('nombre', { ascending: true })
+            .order('id'))
 
         if (error) throw error
 
@@ -95,10 +96,11 @@ async function cargarProductos() {
     if (!selectProd) return
 
     try {
-        const { data: productos, error } = await supabase
+        const { data: productos, error } = await window.Conexion.leerTodo(() => supabase
             .from('productos')
             .select('*')
             .order('nombre', { ascending: true })
+            .order('id'))
 
         if (error) throw error
 
@@ -140,7 +142,7 @@ async function cargarCompras() {
     tbody.innerHTML = UI.filasCarga(6)
 
     try {
-        const { data: compras, error } = await supabase
+        const { data: compras, error } = await window.Conexion.leerTodo(() => supabase
             .from('compras')
             .select(`
                 *,
@@ -149,6 +151,7 @@ async function cargarCompras() {
                 )
             `)
             .order('created_at', { ascending: false })
+            .order('id'))
 
         if (error) throw error
 
@@ -563,6 +566,8 @@ formProductoCompra?.addEventListener('submit', async (e) => {
 
         if (error) throw error
 
+        await window.ProductoComun.guardarAvisoDeAlta(supabase, productoId, document.getElementById('nuevo-prod-aviso'))
+
         // Dejarlo elegido para seguir con lote, vencimiento y cantidad.
         listProductos.push({ id: productoId, nombre, unidad_base: unidad })
         listProductos.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
@@ -688,7 +693,7 @@ function renderTablaItemsCompra() {
             <tr>
                 <td class="main">${UI.esc(item.nombre_producto)}</td>
                 <td>${UI.esc(item.numero_lote)}</td>
-                <td class="whitespace-nowrap">${UI.esc(item.fecha_vencimiento)}</td>
+                <td class="whitespace-nowrap">${UI.fecha(item.fecha_vencimiento)}</td>
                 <td class="num">${item.cantidad}</td>
                 <td class="num">${UI.dinero(item.precio_costo_unitario)}</td>
                 <td class="num main">${UI.dinero(item.subtotal)}</td>
@@ -719,6 +724,15 @@ document.getElementById('btn-guardar-compra')?.addEventListener('click', async (
     if (!proveedorId) return pedir('compra-proveedor-id', 'Selecciona el proveedor.')
     if (!noComprobante) return pedir('compra-no-comprobante', 'Ingresa el número de factura o comprobante.')
     if (itemsCargadosCompra.length === 0) return pedir('item-producto-id', 'Agrega al menos un producto a la compra.')
+
+    // El servidor no impide repetir una factura: se pregunta antes.
+    const igual = (a, b) => (a || '').trim().toLowerCase() === b.toLowerCase()
+    const repetida = listCompras.find(c => !c.anulada_en && c.proveedor_id === proveedorId && igual(c.no_comprobante, noComprobante))
+    if (repetida && !await UI.confirmar({
+        titulo: 'Este comprobante ya está registrado',
+        detalle: `${noComprobante} de este proveedor se ingresó el ${new Date(repetida.created_at).toLocaleDateString('es-GT')} por ${UI.dinero(repetida.total)}. Si lo guardas otra vez, los productos entran dos veces al inventario.`,
+        aceptar: 'Guardar de todos modos'
+    })) return
 
     const btn = document.getElementById('btn-guardar-compra')
     const textoOrig = btn.textContent
@@ -759,7 +773,11 @@ document.getElementById('btn-guardar-compra')?.addEventListener('click', async (
 
     } catch (err) {
         console.error("Error al registrar compra:", err)
-        alert("Error al registrar compra: " + (err.message || err))
+        if (window.Conexion.esFalloDeRed(err)) {
+            // La ventana queda abierta con lo escrito; la lista ya muestra si entró.
+            await cargarCompras()
+            alert(window.Conexion.avisoSinRespuesta('la compra'))
+        } else alert("Error al registrar compra: " + (err.message || err))
     } finally {
         btn.textContent = textoOrig
         btn.disabled = false

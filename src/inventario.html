@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>Inventario | Agrovet Campo Alto</title>
     <meta name="theme-color" content="#0f2d1d">
     <link rel="manifest" href="./manifest.json">
@@ -11,7 +11,7 @@
     <link rel="shortcut icon" href="./assets/icons/favicon.ico">
     <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="Campo Alto">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="application-name" content="Campo Alto">
@@ -23,10 +23,10 @@
     <script>UI.navegacion('inventario')</script>
     <div class="content">
         <header class="page-head no-print">
-            <button type="button" data-abrir-menu class="btn btn-ghost btn-icon lg:hidden" aria-label="Abrir menú"><i data-icono="menu"></i></button>
+            <button type="button" data-abrir-menu class="btn btn-ghost btn-icon btn-menu" aria-label="Abrir menú" aria-controls="main-sidebar" aria-expanded="false"><i data-icono="menu"></i></button>
             <h1 class="page-title">Inventario</h1>
             <div class="toolbar ml-auto">
-                <button type="button" id="btn-ver-historial-traslados" class="btn btn-ghost"><i data-icono="historial"></i>Historial de traslados</button>
+                <button type="button" id="btn-ver-historial-traslados" class="btn btn-ghost" title="Historial de traslados"><i data-icono="historial"></i><span class="max-sm:sr-only">Historial de traslados</span></button>
                 <button type="button" id="btn-abrir-traslado" class="btn btn-secondary"><i data-icono="traslado"></i>Trasladar</button>
                 <button type="button" id="btn-nuevo-producto" class="btn btn-primary"><i data-icono="mas"></i>Nuevo producto</button>
                 <div class="user-chip"><i data-icono="persona"></i><span id="usuario-info">Cargando...</span></div>
@@ -36,8 +36,8 @@
         <main class="page" id="contenido">
             <section class="panel">
                 <div class="panel-head">
-                    <div class="toolbar w-full sm:w-auto sm:flex-1">
-                        <label class="search w-full sm:w-72"><span class="sr-only">Buscar producto</span><i data-icono="buscar"></i><input type="search" id="filtro-texto" data-buscador class="input" placeholder="Nombre o código" autocomplete="off"></label>
+                    <div class="toolbar filtros w-full sm:w-auto sm:flex-1">
+                        <label class="search w-full sm:w-72"><span class="sr-only">Buscar producto</span><i data-icono="buscar"></i><input type="search" id="filtro-texto" data-buscador class="input" placeholder="Nombre o código" autocomplete="off" enterkeyhint="search"></label>
                         <select id="filtro-categoria" class="input !w-auto" aria-label="Categoría"><option value="">Todas las categorías</option></select>
                         <select id="filtro-proveedor" class="input !w-auto max-w-full sm:max-w-64" aria-label="Proveedor" title="Según las compras registradas"><option value="">Todos los proveedores</option></select>
                         <select id="filtro-estado" class="input !w-auto" aria-label="Estado">
@@ -124,7 +124,7 @@
                         <div class="clear-both grid gap-4 sm:grid-cols-3">
                             <div>
                                 <label class="label" for="prod-stock">Cantidad en unidad base</label>
-                                <input type="number" id="prod-stock" required min="0" step="0.01" class="input">
+                                <input type="number" inputmode="decimal" id="prod-stock" required min="0" step="0.01" class="input">
                             </div>
                             <div>
                                 <label class="label" for="prod-lote">Número de lote</label>
@@ -134,6 +134,11 @@
                                 <label class="label" for="prod-vencimiento">Fecha de vencimiento</label>
                                 <input type="date" id="prod-vencimiento" required class="input">
                             </div>
+                            <div>
+                                <label class="label" for="prod-aviso">Avisar cuando queden (opcional)</label>
+                                <input type="number" inputmode="decimal" id="prod-aviso" min="0" step="0.01" class="input" placeholder="10">
+                            </div>
+                            <p class="hint self-end sm:col-span-2 sm:!mb-2">Al llegar a esa cantidad, en unidad base, el producto aparece en el Resumen para volver a comprarlo.</p>
                         </div>
                     </fieldset>
 
@@ -142,15 +147,15 @@
                         <div class="clear-both grid gap-4 sm:grid-cols-3">
                             <div>
                                 <label class="label" for="prod-costo">Costo</label>
-                                <div class="money"><input type="number" id="prod-costo" required min="0" step="0.01" class="input"></div>
+                                <div class="money"><input type="number" inputmode="decimal" id="prod-costo" required min="0" step="0.01" class="input"></div>
                             </div>
                             <div>
                                 <label class="label" for="prod-margen-pct">Recargo sobre el costo (%)</label>
-                                <input type="number" id="prod-margen-pct" min="0" step="0.1" value="25" class="input">
+                                <input type="number" inputmode="decimal" id="prod-margen-pct" min="0" step="0.1" value="25" class="input">
                             </div>
                             <div>
                                 <label class="label" for="prod-precio-venta">Precio de venta</label>
-                                <div class="money"><input type="number" id="prod-precio-venta" required min="0" step="0.01" class="input"></div>
+                                <div class="money"><input type="number" inputmode="decimal" id="prod-precio-venta" required min="0" step="0.01" class="input"></div>
                             </div>
                         </div>
                     </fieldset>
@@ -158,7 +163,7 @@
                     <div class="border-t border-line pt-4">
                         <span class="label" id="etiqueta-imagen">Imagen (opcional)</span>
                         <input type="file" id="prod-imagen" accept="image/*" class="hidden">
-                        <button type="button" id="dropzone-imagen" aria-labelledby="etiqueta-imagen" class="w-full rounded border border-dashed border-line-strong bg-raised px-4 py-3 text-ink-2 hover:bg-sunken">
+                        <button type="button" id="dropzone-imagen" aria-labelledby="etiqueta-imagen preview-imagen" class="w-full rounded border border-dashed border-line-strong bg-raised px-4 py-3 text-ink-2 hover:bg-sunken">
                             <span id="preview-imagen" class="flex items-center justify-center gap-2"><i data-icono="imagen"></i>Elegir una imagen PNG, JPG o WEBP</span>
                         </button>
                     </div>
@@ -166,6 +171,32 @@
                 <div class="modal-foot">
                     <button type="button" id="btn-cerrar-modal" class="btn btn-secondary">Cancelar</button>
                     <button type="submit" id="btn-guardar" class="btn btn-primary">Guardar producto</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="modal-aviso-stock" class="modal hidden" data-escape role="dialog" aria-modal="true" aria-labelledby="titulo-aviso-stock">
+        <div class="modal-box max-w-md">
+            <div class="modal-head">
+                <div>
+                    <h2 class="modal-title" id="titulo-aviso-stock">Aviso de existencia baja</h2>
+                    <p class="text-ink-2" id="aviso-stock-producto"></p>
+                </div>
+                <button type="button" data-cerrar class="btn btn-ghost btn-icon btn-sm -mr-2" aria-label="Cerrar"><i data-icono="cerrar"></i></button>
+            </div>
+            <form id="form-aviso-stock" class="modal-form">
+                <div class="modal-body">
+                    <div>
+                        <label class="label" for="aviso-stock-cantidad">Avisar cuando queden <span id="aviso-stock-unidad"></span> o menos</label>
+                        <input type="number" inputmode="decimal" id="aviso-stock-cantidad" data-foco required min="0" step="0.01" class="input" aria-describedby="aviso-stock-ayuda">
+                        <p class="hint" id="aviso-stock-ayuda"></p>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button type="button" id="btn-aviso-general" class="btn btn-ghost mr-auto">Usar el general</button>
+                    <button type="button" id="btn-cancelar-aviso" class="btn btn-secondary">Cancelar</button>
+                    <button type="submit" id="btn-guardar-aviso" class="btn btn-primary">Guardar aviso</button>
                 </div>
             </form>
         </div>
@@ -180,9 +211,9 @@
                 </div>
                 <button type="button" id="btn-cerrar-modal-pres-x" data-cerrar class="btn btn-ghost btn-icon btn-sm -mr-2" aria-label="Cerrar"><i data-icono="cerrar"></i></button>
             </div>
-            <div class="modal-body">
+            <div class="modal-body" tabindex="0">
                 <div class="tbl-scroll">
-                    <table class="tbl">
+                    <table class="tbl tbl-stack">
                         <thead><tr><th>Presentación</th><th class="num" title="Cuántas unidades base contiene">Factor</th><th class="num">Precio de venta</th><th><span class="sr-only">Acciones</span></th></tr></thead>
                         <tbody id="tabla-presentaciones"></tbody>
                     </table>
@@ -196,11 +227,11 @@
                         </div>
                         <div>
                             <label class="label" for="pres-factor" id="label-pres-factor">Factor de conversión</label>
-                            <input type="number" id="pres-factor" required min="0.01" step="0.01" class="input">
+                            <input type="number" inputmode="decimal" id="pres-factor" required min="0.01" step="0.01" class="input">
                         </div>
                         <div>
                             <label class="label" for="pres-precio">Precio de venta</label>
-                            <div class="money"><input type="number" id="pres-precio" required min="0" step="0.01" class="input"></div>
+                            <div class="money"><input type="number" inputmode="decimal" id="pres-precio" required min="0" step="0.01" class="input"></div>
                         </div>
                         <button type="submit" id="btn-guardar-pres" class="btn btn-primary">Agregar</button>
                     </div>
@@ -220,11 +251,11 @@
                 </div>
                 <button type="button" id="btn-cerrar-modal-kardex-x" data-cerrar class="btn btn-ghost btn-icon btn-sm -mr-2" aria-label="Cerrar"><i data-icono="cerrar"></i></button>
             </div>
-            <div class="modal-body">
+            <div class="modal-body" tabindex="0">
                 <section>
                     <h3 class="mb-2">Lotes, del que vence primero al último</h3>
                     <div class="tbl-scroll">
-                        <table class="tbl">
+                        <table class="tbl tbl-stack">
                             <thead><tr><th>Lote</th><th>Vence</th><th class="num">Existencia inicial</th><th class="num">Existencia actual</th><th>Estado</th></tr></thead>
                             <tbody id="tabla-lotes-producto"></tbody>
                         </table>
@@ -233,7 +264,7 @@
                 <section>
                     <h3 class="mb-2">Movimientos</h3>
                     <div class="tbl-scroll">
-                        <table class="tbl">
+                        <table class="tbl tbl-stack">
                             <thead><tr><th>Fecha</th><th>Movimiento</th><th>Lote</th><th class="num">Cantidad base</th></tr></thead>
                             <tbody id="tabla-movimientos-kardex"></tbody>
                         </table>
@@ -277,7 +308,7 @@
                         </div>
                         <div>
                             <label class="label" for="traslado-cantidad">Cantidad</label>
-                            <input type="number" id="traslado-cantidad" required min="0.001" step="0.001" class="input">
+                            <input type="number" inputmode="decimal" id="traslado-cantidad" required min="0.001" step="0.001" class="input">
                         </div>
                         <div>
                             <label class="label" for="traslado-presentacion">Presentación</label>
@@ -300,9 +331,9 @@
                 <h2 class="modal-title" id="titulo-historial">Historial de traslados</h2>
                 <button type="button" id="btn-cerrar-modal-historial-x" data-cerrar class="btn btn-ghost btn-icon btn-sm -mr-2" aria-label="Cerrar"><i data-icono="cerrar"></i></button>
             </div>
-            <div class="modal-body">
-                <div class="tbl-scroll !max-h-[60vh]">
-                    <table class="tbl">
+            <div class="modal-body" tabindex="0">
+                <div tabindex="0" role="region" aria-label="Historial de traslados" class="tbl-scroll sm:!max-h-[60vh]">
+                    <table class="tbl tbl-stack">
                         <thead><tr><th>Fecha</th><th>Producto</th><th>Lote</th><th>Desde</th><th>Hacia</th><th class="num">Cantidad base</th><th>Responsable</th></tr></thead>
                         <tbody id="tabla-historial-traslados"></tbody>
                     </table>

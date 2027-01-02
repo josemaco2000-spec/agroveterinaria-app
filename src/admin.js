@@ -47,7 +47,7 @@ async function validarAccesoAdmin() {
 // 2. Cargar Ventas
 async function cargarVentasYGanancias() {
     try {
-        const { data: ventasData, error } = await supabase
+        const { data: ventasData, error } = await window.Conexion.leerTodo(() => supabase
             .from('ventas')
             .select(`
                 *,
@@ -73,6 +73,7 @@ async function cargarVentasYGanancias() {
                 )
             `)
             .order('fecha_venta', { ascending: false })
+            .order('id'))
 
         if (error) throw error
 
@@ -88,7 +89,7 @@ async function cargarVentasYGanancias() {
 // 3. Cargar Compras
 async function cargarCompras() {
     try {
-        const { data: comprasData, error } = await supabase
+        const { data: comprasData, error } = await window.Conexion.leerTodo(() => supabase
             .from('compras')
             .select(`
                 *,
@@ -98,13 +99,16 @@ async function cargarCompras() {
                 )
             `)
             .order('created_at', { ascending: false })
+            .order('id'))
 
-        if (!error && comprasData) {
-            todasLasCompras = comprasData.filter(c => !c.anulada_en)
-            procesarYRenderizarDashboard()
-        }
+        if (error) throw error
+
+        todasLasCompras = (comprasData || []).filter(c => !c.anulada_en)
+        procesarYRenderizarDashboard()
     } catch (err) {
-        console.warn("Módulo de compras:", err)
+        // Sin este aviso, las compras y el IVA se leerían como Q0.00.
+        console.error("Error al cargar compras:", err)
+        UI.aviso('No se pudieron consultar las compras: ese total y el IVA no las incluyen.', 'error')
     }
 }
 
@@ -345,7 +349,7 @@ function renderGraficaVentas(ventas, rango) {
     const base = 10 ** Math.floor(Math.log10(maximo / 2))
     const paso = [1, 2, 2.5, 5, 10].map(m => m * base).find(p => p * 2 >= maximo)
     const tope = paso * 2
-    const cada = Math.ceil(grupos.length / 16)
+    const cada = Math.ceil(grupos.length / (caja.clientWidth < 480 ? 6 : 16))
 
     caja.innerHTML = `
         <div class="flex h-52 gap-3" aria-hidden="true">
@@ -358,7 +362,7 @@ function renderGraficaVentas(ventas, rango) {
                 <div id="grafica-detalle" class="pointer-events-none absolute z-10 hidden whitespace-nowrap rounded border border-line-strong bg-surface px-2.5 py-1.5 text-sm shadow-pop"></div>
             </div>
         </div>
-        <div class="mt-1.5 flex pl-[4.25rem] text-xs text-ink-3" aria-hidden="true">${grupos.map((g, i) => `<span class="flex-1 overflow-visible whitespace-nowrap text-center">${i % cada === 0 ? g.corto : ''}</span>`).join('')}</div>
+        <div class="mt-1.5 flex overflow-x-clip pl-[4.25rem] text-xs text-ink-3" aria-hidden="true">${grupos.map((g, i) => `<span class="flex min-w-0 flex-1 justify-center whitespace-nowrap">${i % cada === 0 ? g.corto : ''}</span>`).join('')}</div>
         <div class="sr-only"><table><caption>${titulo}</caption><thead><tr><th>Período</th><th>Ventas</th><th>Total</th></tr></thead><tbody>${grupos.filter(g => g.n).map(g => `<tr><td>${g.largo}</td><td>${g.n}</td><td>${UI.dinero(g.total)}</td></tr>`).join('')}</tbody></table></div>`
 
     const detalle = caja.querySelector('#grafica-detalle')
@@ -439,32 +443,42 @@ function renderTablaVentasRecientes(ventasProcesadas) {
     tbody.innerHTML = tbodyHtml
 }
 
-// 8. Alerta de Stock Bajo (≤ 10)
+// 8. Alerta de existencia baja: cada producto según su propio aviso o, si no
+// tiene, el general.
 async function cargarAlertaStockBajo() {
     try {
-        const { data: prodsBajos, error } = await supabase
-            .from('productos')
-            .select('*')
-            .lte('stock_base', 10)
+        const { AVISO_GENERAL, UBICACION_BODEGA } = window.ProductoComun
+        const [{ data: bajoGeneral, error }, { data: conAviso, error: errorAvisos }] = await Promise.all([
+            supabase.from('productos').select('*').lte('stock_base', AVISO_GENERAL),
+            supabase.from('stock_minimo_ubicacion').select('producto_id, stock_minimo, productos (*)').eq('ubicacion_id', UBICACION_BODEGA),
+        ])
 
         if (error) throw error
+        if (errorAvisos) console.warn('Sin avisos por producto, se usa el general:', errorAvisos)
 
-        const bajos = (prodsBajos || []).filter(p => p.activo !== false)
+        const propios = (conAviso || []).filter(m => m.productos)
+        const idsPropios = new Set(propios.map(m => m.producto_id))
+        const bajos = [
+            ...(bajoGeneral || []).filter(p => !idsPropios.has(p.id)).map(p => ({ ...p, avisarEn: AVISO_GENERAL })),
+            ...propios.map(m => ({ ...m.productos, avisarEn: Number(m.stock_minimo) || 0 })),
+        ].filter(p => p.activo !== false && Number(p.stock_base) <= p.avisarEn)
+        // Primero lo más urgente: lo que menos conserva de su propio aviso.
+        const queda = p => Number(p.stock_base) <= 0 ? 0 : Number(p.stock_base) / p.avisarEn
         const count = bajos.length
         document.getElementById('stat-stock').textContent = `${count} producto${count === 1 ? '' : 's'}`
         document.getElementById('stat-stock-sub').textContent = count > 0
-            ? '10 unidades base o menos'
-            : 'Ningún producto con 10 o menos'
+            ? 'Toca volver a comprar'
+            : 'Ningún producto llegó a su aviso'
 
         document.getElementById('lista-stock-bajo').innerHTML = bajos
-            .sort((a, b) => Number(a.stock_base) - Number(b.stock_base))
+            .sort((a, b) => queda(a) - queda(b) || a.nombre.localeCompare(b.nombre, 'es'))
             .slice(0, 5)
             .map(p => `
                 <li class="flex items-baseline justify-between gap-3 py-1">
                     <span class="truncate">${UI.esc(p.nombre)}</span>
                     ${Number(p.stock_base) <= 0
                         ? '<span class="badge badge-danger">Agotado</span>'
-                        : `<span class="whitespace-nowrap font-medium">${UI.cantidad(p.stock_base)} <span class="font-normal text-ink-3">${UI.esc(p.unidad_base || '')}</span></span>`}
+                        : `<span class="whitespace-nowrap font-medium">${UI.cantidad(p.stock_base)} <span class="font-normal text-ink-3">de ${UI.cantidad(p.avisarEn)} ${UI.esc(p.unidad_base || '')}</span></span>`}
                 </li>`).join('')
 
     } catch (err) {
@@ -479,7 +493,7 @@ async function cargarCuentasPorCobrar() {
     const total = document.getElementById('stat-por-cobrar')
     const nota = document.getElementById('stat-por-cobrar-sub')
     try {
-        const { data, error } = await supabase.from('clientes').select('id, saldo_actual').gt('saldo_actual', 0)
+        const { data, error } = await window.Conexion.leerTodo(() => supabase.from('clientes').select('id, saldo_actual').gt('saldo_actual', 0).order('id'))
         if (error) throw error
         const deudores = data || []
         total.textContent = UI.dinero(deudores.reduce((suma, c) => suma + (Number(c.saldo_actual) || 0), 0))

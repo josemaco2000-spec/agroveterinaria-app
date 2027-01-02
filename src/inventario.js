@@ -137,7 +137,7 @@ document.getElementById('form-producto')?.addEventListener('submit', async (e) =
         // presentación base, todo en UNA sola transacción del lado del servidor.
         // Si cualquier paso falla, Postgres revierte TODO: nunca queda un
         // producto con stock_base sin su respaldo correspondiente en el Kardex.
-        const { error: errorRpc } = await supabase.rpc('crear_producto_completo', {
+        const { data: productoId, error: errorRpc } = await supabase.rpc('crear_producto_completo', {
             p_nombre: nombre,
             p_unidad_base: unidad,
             p_usuario_id: session?.user?.id || null,
@@ -153,6 +153,7 @@ document.getElementById('form-producto')?.addEventListener('submit', async (e) =
         })
 
         if (errorRpc) throw errorRpc
+        await window.ProductoComun.guardarAvisoDeAlta(supabase, productoId, document.getElementById('prod-aviso'))
 
         UI.aviso(`${nombre} quedó registrado con su lote, costo y precio.`)
         document.getElementById('form-producto').reset()
@@ -187,8 +188,7 @@ async function asegurarPresentacionesDefecto() {
 
         const aReparar = productosSinPres.filter(p => !p.presentaciones || p.presentaciones.length === 0)
         for (const p of aReparar) {
-            const costoArr = p.productos_costos || []
-            const costo = costoArr.length > 0 ? (Number(costoArr[0].precio_costo) || 0) : 0
+            const costo = costoDe(p)
             const precioVentaSugerido = costo > 0 ? (costo * 1.25) : 10
             const nombrePres = p.unidad_base ? (p.unidad_base.charAt(0).toUpperCase() + p.unidad_base.slice(1)) : 'Unidad'
 
@@ -234,7 +234,7 @@ function formatearPeso(cantidad, unidadBase) {
 // ----------------------------------------------------
 // Datos ya cargados y filtros de la tabla. Filtrar y ordenar no vuelve a
 // consultar la base.
-const STOCK_BAJO = 10       // mismo límite que la alerta del Resumen
+const { AVISO_GENERAL } = window.ProductoComun // para productos sin aviso propio
 const DIAS_POR_VENCER = 90
 const POR_PAGINA = 50
 let filasInventario = []
@@ -259,28 +259,36 @@ async function cargarInventario() {
     if (filasInventario.length === 0) tbody.innerHTML = UI.filasCarga(9, 8)
     countBadge.textContent = 'Cargando...'
 
+    const { leerTodo } = window.Conexion
     try {
         await asegurarPresentacionesDefecto()
 
-        const [{ data: stockUbicaciones }, { data: todos, error }, { data: lotes }, proveedoresDe] = await Promise.all([
-            supabase.from('v_stock_productos_ubicacion').select('*'),
-            supabase
+        const [{ data: stockUbicaciones }, { data: todos, error }, { data: lotes }, proveedoresDe, avisos] = await Promise.all([
+            leerTodo(() => supabase.from('v_stock_productos_ubicacion').select('*').order('producto_id').order('ubicacion_id')),
+            leerTodo(() => supabase
                 .from('productos')
                 .select(`
                     *,
                     productos_costos (precio_costo),
                     presentaciones (nombre_presentacion, factor_conversion, precio_venta, usable_en_venta)
                 `)
-                .order('created_at', { ascending: false }),
+                .order('created_at', { ascending: false })
+                .order('id')),
             // Si esta consulta falla, la tabla solo queda sin vencimientos.
-            supabase
+            leerTodo(() => supabase
                 .from('lotes')
-                .select('producto_id, fecha_vencimiento, stock_actual')
+                .select('id, producto_id, fecha_vencimiento, stock_actual')
                 .gt('stock_actual', 0)
-                .order('fecha_vencimiento', { ascending: true }),
+                .order('fecha_vencimiento', { ascending: true })
+                .order('id')),
             // Si falla, el filtro por proveedor queda deshabilitado y lo demás sigue.
             window.ProductoComun.proveedoresPorProducto(supabase).catch(err => {
                 console.warn('Sin filtro por proveedor:', err)
+                return null
+            }),
+            // Si falla, rige el aviso general y no se ofrece cambiarlo.
+            window.ProductoComun.avisosDeStock(supabase).catch(err => {
+                console.warn('Sin avisos por producto:', err)
                 return null
             }),
         ])
@@ -318,6 +326,9 @@ async function cargarInventario() {
                 presentacion: principal?.nombre_presentacion || '',
                 otras: Math.max(0, presentaciones.length - 1),
                 margen: precio > 0 && costo > 0 ? (precio - costoPresentacion) / precio * 100 : null,
+                avisoPropio: avisos?.has(prod.id) || false,
+                avisarEn: avisos?.get(prod.id) ?? AVISO_GENERAL,
+                avisoEditable: avisos !== null,
                 proveedores: proveedoresDe?.get(prod.id) || new Map(),
                 nombre: (prod.nombre || '').toLowerCase(),
                 buscable: normalizar(`${prod.nombre} ${prod.codigo_barras || ''}`),
@@ -359,7 +370,7 @@ function normalizar(texto) {
 }
 
 const ESTADOS = {
-    bajo: f => f.stock <= STOCK_BAJO,
+    bajo: f => f.stock <= f.avisarEn,
     agotado: f => f.stock <= 0,
     'por-vencer': f => f.dias !== null && f.dias >= 0 && f.dias <= DIAS_POR_VENCER,
     vencido: f => f.dias !== null && f.dias < 0,
@@ -420,7 +431,7 @@ function filaProducto(f) {
         : UI.icono('producto')
     const estado = f.stock <= 0
         ? '<span class="badge badge-danger">Agotado</span>'
-        : f.stock <= STOCK_BAJO
+        : f.stock <= f.avisarEn
         ? '<span class="badge badge-warn">Baja</span>'
         : '<span class="badge badge-ok">Disponible</span>'
     const vence = f.vence === null
@@ -428,6 +439,9 @@ function filaProducto(f) {
         : `${formatearFecha(f.vence)}${f.dias < 0
             ? '<div class="text-sm font-medium text-danger">Vencido</div>'
             : f.dias <= DIAS_POR_VENCER ? `<div class="text-sm font-medium text-warn">${f.dias === 0 ? 'Vence hoy' : `En ${f.dias} día${f.dias === 1 ? '' : 's'}`}</div>` : ''}`
+    const aviso = f.avisoEditable
+        ? `<div><button type="button" class="btn-aviso-stock whitespace-nowrap py-0.5 text-sm text-ink-2 underline underline-offset-2 hover:text-ink" data-id="${prod.id}" title="Cambiar el aviso de existencia baja" aria-label="Avisa en ${UI.cantidad(f.avisarEn)}${prod.unidad_base === 'libra' ? ' lb' : ''}. Cambiar el aviso de ${nombre}">Avisa en ${UI.cantidad(f.avisarEn)}${prod.unidad_base === 'libra' ? ' lb' : ''}</button></div>`
+        : ''
     const accion = (clase, icono, texto, extra = 'btn-ghost') =>
         `<button type="button" class="${clase} btn ${extra} btn-icon btn-sm" data-id="${prod.id}" title="${texto}" aria-label="${texto}: ${nombre}">${UI.icono(icono)}</button>`
 
@@ -450,7 +464,7 @@ function filaProducto(f) {
                 : `<div class="main">${UI.dinero(f.precio)}</div><div class="sub">${UI.esc(f.presentacion)}${f.otras ? ` y ${f.otras} más` : ''}</div>`}</td>
             <td class="num ${f.margen !== null && f.margen < 0 ? 'font-medium text-danger' : ''}">${f.margen === null ? '<span class="text-ink-3">—</span>' : `${f.margen.toFixed(1)}%`}</td>
             <td class="whitespace-nowrap">${vence}</td>
-            <td>${estado}</td>
+            <td>${estado}${aviso}</td>
             <td class="acts">
                 ${accion('btn-abrir-presentaciones', 'presentaciones', 'Presentaciones y precios')}${accion('btn-abrir-kardex', 'kardex', 'Lotes y movimientos')}${accion('btn-editar-producto', 'editar', 'Editar')}${accion('btn-eliminar-producto', 'eliminar', 'Eliminar', 'btn-danger-ghost')}
             </td>
@@ -464,9 +478,57 @@ document.getElementById('tabla-productos').addEventListener('click', (e) => {
     if (!prod) return
     if (btn.matches('.btn-abrir-presentaciones')) abrirModalPresentaciones(prod.id, prod.nombre, prod.unidad_base || '')
     else if (btn.matches('.btn-abrir-kardex')) abrirModalKardex(prod.id, prod.nombre)
+    else if (btn.matches('.btn-aviso-stock')) abrirAvisoStock(prod.id)
     else if (btn.matches('.btn-editar-producto')) editarProducto(prod)
     else if (btn.matches('.btn-eliminar-producto')) eliminarProducto(prod)
 })
+
+// ----------------------------------------------------
+// AVISO DE EXISTENCIA BAJA POR PRODUCTO
+// ----------------------------------------------------
+// No pide PIN: no cambia existencias, costos ni precios.
+const modalAviso = document.getElementById('modal-aviso-stock')
+let filaAviso = null
+
+function abrirAvisoStock(productoId) {
+    filaAviso = filasInventario.find(f => f.prod.id === productoId)
+    const { prod, stock, avisarEn, avisoPropio } = filaAviso
+    document.getElementById('aviso-stock-producto').textContent = `${prod.nombre}. Hay ${UI.cantidad(stock)} ${prod.unidad_base}.`
+    document.getElementById('aviso-stock-unidad').textContent = prod.unidad_base
+    document.getElementById('aviso-stock-ayuda').textContent = 'Cuenta lo que hay en venta y en bodega.'
+        + (/libra|lb/i.test(prod.unidad_base) ? ' Un quintal son 100 libras.' : '')
+        + (avisoPropio ? '' : ` Ahora usa el aviso general, ${AVISO_GENERAL}.`)
+    document.getElementById('aviso-stock-cantidad').value = avisarEn
+    const btnGeneral = document.getElementById('btn-aviso-general')
+    btnGeneral.textContent = `Usar el general (${AVISO_GENERAL})`
+    btnGeneral.classList.toggle('hidden', !avisoPropio)
+    modalAviso.classList.remove('hidden')
+}
+
+async function guardarAviso(cantidad) {
+    const fila = filaAviso
+    const botones = [...modalAviso.querySelectorAll('.modal-foot button')]
+    botones.forEach(b => { b.disabled = true })
+    try {
+        await window.ProductoComun.guardarAvisoDeStock(supabase, fila.prod.id, cantidad)
+        modalAviso.classList.add('hidden')
+        UI.aviso(`${fila.prod.nombre}: avisará cuando queden ${UI.cantidad(cantidad ?? AVISO_GENERAL)} ${fila.prod.unidad_base} o menos.`)
+        await cargarInventario()
+    } catch (err) {
+        console.error('Error al guardar el aviso:', err)
+        UI.aviso('No se guardó el aviso: ' + (err.message || err), 'error')
+    } finally {
+        botones.forEach(b => { b.disabled = false })
+    }
+}
+
+document.getElementById('form-aviso-stock').addEventListener('submit', (e) => {
+    e.preventDefault()
+    guardarAviso(Number(document.getElementById('aviso-stock-cantidad').value))
+})
+document.getElementById('btn-aviso-general').addEventListener('click', () => guardarAviso(null))
+modalAviso.querySelector('[data-cerrar]').addEventListener('click', () => modalAviso.classList.add('hidden'))
+document.getElementById('btn-cancelar-aviso').addEventListener('click', () => modalAviso.classList.add('hidden'))
 
 const alFiltrar = () => { pagina = 0; pintarInventario() }
 document.getElementById('filtro-texto').addEventListener('input', alFiltrar)
@@ -687,12 +749,11 @@ async function cargarLotesDeProducto(productoId) {
             return
         }
 
-        const hoy = new Date()
         let lotesHtml = ''
 
         lotes.forEach(lote => {
-            const fechaVenc = new Date(lote.fecha_vencimiento)
-            const esVencido = fechaVenc < hoy
+            // Se vende hasta el último día: el que vence hoy todavía no está vencido.
+            const esVencido = Boolean(lote.fecha_vencimiento) && diasPara(lote.fecha_vencimiento) < 0
             const badgeEstado = esVencido
                 ? '<span class="badge badge-danger">Vencido</span>'
                 : Number(lote.stock_actual) > 0
@@ -1017,10 +1078,11 @@ async function cargarProductosTraslado() {
     if (!selectProductoTraslado) return
     selectProductoTraslado.innerHTML = '<option value="">Cargando productos...</option>'
 
-    const { data, error } = await supabase
+    const { data, error } = await window.Conexion.leerTodo(() => supabase
         .from('productos')
         .select('*')
         .order('nombre', { ascending: true })
+        .order('id'))
 
     if (error) {
         console.error("Error al cargar productos para traslado:", error)
@@ -1146,7 +1208,7 @@ async function cargarLotesOrigen(productoId) {
 
     lotesOrigenCache.forEach(l => {
         const vence = l.fecha_vencimiento
-            ? new Date(l.fecha_vencimiento).toLocaleDateString('es-GT')
+            ? formatearFecha(l.fecha_vencimiento)
             : 'Sin vencimiento'
         const stockFmt = Number(l.stock_actual).toFixed(2)
 
@@ -1229,11 +1291,15 @@ formTraslado?.addEventListener('submit', async (e) => {
         cargarInventario()
     } catch (err) {
         console.error("Error al ejecutar traslado:", err)
-        alert("Error al ejecutar traslado: " + (err.message || err))
+        alert(window.Conexion.esFalloDeRed(err) ? window.Conexion.avisoSinRespuesta('el traslado') : "Error al ejecutar traslado: " + (err.message || err))
     } finally {
         btnTrasladar.disabled = false
     }
 })
+
+// Los más recientes: sus destinos se buscan por id y con más no cabrían en la
+// dirección de la consulta. Los anteriores están en el Kardex.
+const MAX_TRASLADOS = 150
 
 async function cargarHistorialTraslados() {
     if (!tablaHistorialTraslados) return
@@ -1249,6 +1315,7 @@ async function cargarHistorialTraslados() {
         `)
         .eq('tipo_movimiento', 'TRASLADO_SALIDA')
         .order('created_at', { ascending: false })
+        .limit(MAX_TRASLADOS)
 
     if (error) {
         console.error("Error al cargar historial de traslados:", error)
